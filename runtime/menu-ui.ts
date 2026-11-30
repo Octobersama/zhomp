@@ -1,7 +1,7 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { HostPackage } from "./host";
-import { MENU_MODULES, MENU_TEXT_KEYS } from "./menu-catalog";
+import { getMenuModules, MENU_TEXT_KEYS } from "./menu-catalog";
 import type { MenuModule, MenuPatch } from "./menu-catalog";
 import { reportDiagnostic } from "./diagnostics";
 
@@ -112,7 +112,8 @@ export function translateMenuSource(
 		const helper = helperSource(menuTranslations(dictionary));
 		const prefix = source.startsWith("\uFEFF") ? "\uFEFF" : "";
 		const body = translatedSource.slice(prefix.length);
-		return { source: `${prefix}${helper}\n\n${body}`, supported: true };
+		const prelude = body.match(/^(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*(?:\r?\n|$))*/)?.[0] ?? "";
+		return { source: `${prefix}${prelude}${helper}\n\n${body.slice(prelude.length)}`, supported: true };
 	} catch {
 		return unsupported(source);
 	}
@@ -157,6 +158,7 @@ function registerModule(path: string, module: MenuModule, dictionary: Dictionary
 		name: `zhomp-menu-translation-${registeredModules.size + 1}`,
 		setup(build) {
 			build.onLoad({ filter }, ({ path: loadedPath }) => {
+				const loader = loadedPath.endsWith(".tsx") ? "tsx" : "ts";
 				let source: string;
 				try {
 					source = readFileSync(loadedPath, "utf8");
@@ -167,10 +169,10 @@ function registerModule(path: string, module: MenuModule, dictionary: Dictionary
 					return undefined;
 				}
 				const loadedRegistration = registeredModules.get(modulePathKey(loadedPath));
-				if (!loadedRegistration) return { contents: source, loader: "ts", resolveDir: dirname(loadedPath) };
+				if (!loadedRegistration) return { contents: source, loader, resolveDir: dirname(loadedPath) };
 				const result = translateMenuSource(source, loadedRegistration.module, loadedRegistration.dictionary);
 				if (!result.supported) reportDiagnostic(`menu source shape unsupported; translation skipped for ${loadedPath}`);
-				return { contents: result.source, loader: "ts", resolveDir: dirname(loadedPath) };
+				return { contents: result.source, loader, resolveDir: dirname(loadedPath) };
 			});
 		},
 	});
@@ -179,7 +181,7 @@ function registerModule(path: string, module: MenuModule, dictionary: Dictionary
 
 /** Register exact-path, source-scoped menu transforms for the selected host. */
 export function registerMenuTranslations(
-	host: Pick<HostPackage, "packageDir" | "tuiDir" | "modelHubPath" | "settingsUiPath">,
+	host: Pick<HostPackage, "packageDir" | "version" | "tuiDir" | "modelHubPath" | "settingsUiPath">,
 	dictionary: Dictionary,
 ): void {
 	try {
@@ -189,7 +191,7 @@ export function registerMenuTranslations(
 		};
 		const protectedPaths = new Set([modulePathKey(host.modelHubPath), modulePathKey(host.settingsUiPath)]);
 		const hasTranslations = Object.keys(menuTranslations(dictionary)).length > 0;
-		for (const module of MENU_MODULES) {
+		for (const module of getMenuModules(host.version)) {
 			try {
 				if (!isRelativeModulePath(module.path)) {
 					reportDiagnostic(`menu translation skipped: invalid package-relative path ${module.path}`);

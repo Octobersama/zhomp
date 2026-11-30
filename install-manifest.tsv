@@ -6,6 +6,9 @@ copy	runtime/model-ui.ts	.omp/zh/model-ui.ts	all
 copy	runtime/menu-ui.ts	.omp/zh/menu-ui.ts	all
 copy	runtime/menu-catalog.ts	.omp/zh/menu-catalog.ts	all
 copy	runtime/menu-text.ts	.omp/zh/menu-text.ts	all
+copy	runtime/menu-current.ts	.omp/zh/menu-current.ts	all
+copy	runtime/menu-current-dialogs.ts	.omp/zh/menu-current-dialogs.ts	all
+copy	runtime/menu-current-management.ts	.omp/zh/menu-current-management.ts	all
 copy	runtime/menu-git.ts	.omp/zh/menu-git.ts	all
 copy	runtime/menu-dashboards.ts	.omp/zh/menu-dashboards.ts	all
 copy	runtime/menu-process.ts	.omp/zh/menu-process.ts	all

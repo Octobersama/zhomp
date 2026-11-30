@@ -30,7 +30,7 @@ test("installation rejects unsupported hosts but accepts compatible updates", ()
 		const oldHome = join(root, "old-home");
 		throws(() => install(repoDir, { OMP_ZH_HOME: oldHome, OMP_ZH_PACKAGE_DIR: oldHost }));
 		strictEqual(existsSync(oldHome), false);
-		for (const compatibleVersion of [minimumVersion, "18.4.1", "19.0.1"]) {
+		for (const compatibleVersion of [minimumVersion, "18.4.1", "19.0.1", "19.3.0"]) {
 			const host = createHostFixture(join(root, compatibleVersion), compatibleVersion);
 			const result = install(repoDir, { OMP_ZH_HOME: join(root, `home-${compatibleVersion}`), OMP_ZH_PACKAGE_DIR: host });
 			strictEqual(sameFileSystemEntry(result.packageDir, host), true);
@@ -256,6 +256,26 @@ test("installed launcher follows host parser semantics and clears inherited runt
 		}
 	} finally { removeTree(root); }
 }, 120_000);
+test("no-tools keeps legacy extensions but suppresses them for the migrated host", async () => {
+	const root = makeTempDir("zhomp-no-tools");
+	try {
+		for (const version of [minimumVersion, "19.3.0"]) {
+			const packageDir = createHostFixture(join(root, version), version);
+			const home = join(root, `home-${version}`);
+			install(repoDir, { OMP_ZH_HOME: home, OMP_ZH_PACKAGE_DIR: packageDir });
+			const launcher = join(home, ".omp", "zh", "launch.ts");
+			for (const args of [["--no-tools"], ["--system-prompt", "--no-tools"], ["--", "--no-tools"]]) {
+				const result = await runCommand(process.execPath, ["--no-install", "--no-env-file", "--config=runtime/zhomp.toml", launcher, "--", ...args]);
+				strictEqual(result.exitCode, 0, result.stderr || result.stdout);
+				const output = JSON.parse(result.stdout) as { args: string[] };
+				const inject = version === minimumVersion || args.length > 1;
+				strictEqual(output.args[0] === "--extension", inject, `${version}: ${args.join(" ")}`);
+				deepStrictEqual(inject ? output.args.slice(2) : output.args, args);
+			}
+		}
+	} finally { removeTree(root); }
+});
+
 test("successful reinstall is idempotent and preserves caller files", () => {
 	const root = makeTempDir("zhomp-reinstall");
 	try {

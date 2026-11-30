@@ -44,6 +44,14 @@ const SETTING_DESCRIPTION_TEMPLATES: readonly SettingDescriptionTemplate[] = [
 		captures: ["escape"],
 	},
 	{
+		key: "Where the session draws in a plain terminal (Tern draws its own): inline keeps the transcript in terminal scrollback; fullscreen uses the alternate screen with the composer pinned to the bottom and the transcript scrolled in omp (PgUp/PgDn, Ctrl+Home/Ctrl+End, mouse wheel), written to the terminal on exit unless Fullscreen Exit Transcript is off. Drag to select text; double-click selects a word, triple-click a line. {shift}+drag (Option+drag in iTerm2) bypasses omp selection",
+		parts: [
+			"Where the session draws in a plain terminal (Tern draws its own): inline keeps the transcript in terminal scrollback; fullscreen uses the alternate screen with the composer pinned to the bottom and the transcript scrolled in omp (PgUp/PgDn, Ctrl+Home/Ctrl+End, mouse wheel), written to the terminal on exit unless Fullscreen Exit Transcript is off. Drag to select text; double-click selects a word, triple-click a line. ",
+			"+drag (Option+drag in iTerm2) bypasses omp selection",
+		],
+		captures: ["shift"],
+	},
+	{
 		key: "Capture mouse clicks in the main session so live subagent cards and HUD rows focus on click, with a hover highlight on the target. Native text selection becomes {shift}+drag and wheel scroll becomes {shift}+wheel while on",
 		parts: [
 			"Capture mouse clicks in the main session so live subagent cards and HUD rows focus on click, with a hover highlight on the target. Native text selection becomes ",
@@ -74,6 +82,14 @@ const SETTING_DESCRIPTION_TEMPLATES: readonly SettingDescriptionTemplate[] = [
 		parts: [
 			"Capture mouse clicks in the main session so live subagent cards and HUD rows focus on click, with a hover highlight on the target, and clicks on extension-owned links reach their extension (the link-hint key picks them without the mouse). Native text selection becomes ",
 			"+drag while on, and mouse capture stops wheel scrolling — the terminal reports wheel ticks to omp instead — so scroll with the terminal's keyboard scrollback keys, or turn this off",
+		],
+		captures: ["shift"],
+	},
+	{
+		key: "Capture mouse clicks in the main session so live subagent cards and HUD rows focus on click, with a hover highlight on the target, and clicks on extension-owned links reach their extension (the link-hint key picks them without the mouse). Native text selection becomes {shift}+drag while on, and in inline mode mouse capture stops native wheel scrolling — the terminal reports wheel ticks to omp instead — so scroll with the terminal's keyboard scrollback keys, or turn this off",
+		parts: [
+			"Capture mouse clicks in the main session so live subagent cards and HUD rows focus on click, with a hover highlight on the target, and clicks on extension-owned links reach their extension (the link-hint key picks them without the mouse). Native text selection becomes ",
+			"+drag while on, and in inline mode mouse capture stops native wheel scrolling — the terminal reports wheel ticks to omp instead — so scroll with the terminal's keyboard scrollback keys, or turn this off",
 		],
 		captures: ["shift"],
 	},
@@ -220,7 +236,8 @@ type DiagnosticReporter = (message: string, context?: unknown) => void;
 /** The host references consumed by the real settings overlay. */
 export interface TranslationHost {
 	orderedSettings: () => readonly unknown[];
-	tabMetadata: unknown;
+	tabMetadata?: unknown;
+	settingTabs?: unknown;
 	tabGroups: unknown;
 	tabLeads?: unknown;
 }
@@ -360,6 +377,7 @@ async function loadHost(hostPackage: HostPackage): Promise<LoadedHost> {
 	return {
 		orderedSettings: allSettings.orderedSettings,
 		tabMetadata: settingsDefs.TAB_METADATA,
+		settingTabs: settingsDefs.SETTING_TABS,
 		tabGroups: settingsDefs.TAB_GROUPS,
 		tabLeads: settingsDefs.TAB_LEADS,
 		builtinSlashCommandDefs: slashCommands.BUILTIN_SLASH_COMMAND_DEFS,
@@ -482,7 +500,6 @@ function prepareGroup(
 
 function prepareSetting(
 	value: unknown,
-	metadata: ObjectRecord,
 	tabGroups: Readonly<Record<string, string[]>>,
 	dictionary: Dictionary,
 	changes: TranslationChange[],
@@ -499,7 +516,6 @@ function prepareSetting(
 	if (typeof tab !== "string" || typeof label !== "string" || typeof description !== "string") {
 		invalidHost(`setting ${value.id} has incomplete ui metadata`);
 	}
-	if (!hasOwn(metadata, tab)) invalidHost(`setting ${value.id} references an unknown tab`);
 	const groups = tabGroups[tab];
 	if (!groups) invalidHost(`setting ${value.id} references an unknown tab`);
 	const group = rawUi.group;
@@ -541,24 +557,33 @@ function prepareSetting(
 
 /** Prepare every host edit without mutating metadata or existing getter translations. */
 function prepareSettingsTranslation(host: TranslationHost, dictionary: Dictionary): TranslationChange[] {
-	if (!isRecord(host.tabMetadata)) invalidHost("TAB_METADATA must be an object");
 	if (!isRecord(host.tabGroups)) invalidHost("TAB_GROUPS must be an object");
-	const metadata = host.tabMetadata;
 	const rawGroups = host.tabGroups;
-	const metadataKeys = Object.keys(metadata);
+	const metadata = host.tabMetadata;
+	let tabKeys: string[];
+	if (metadata !== undefined) {
+		if (!isRecord(metadata)) invalidHost("TAB_METADATA must be an object");
+		tabKeys = Object.keys(metadata);
+	} else {
+		if (!isStringArray(host.settingTabs) || host.settingTabs.length === 0) {
+			invalidHost("SETTING_TABS must be a non-empty string array when TAB_METADATA is absent");
+		}
+		tabKeys = host.settingTabs;
+		if (new Set(tabKeys).size !== tabKeys.length) invalidHost("SETTING_TABS must contain unique tabs");
+	}
 	const groupKeys = Object.keys(rawGroups);
-	if (metadataKeys.length !== groupKeys.length || metadataKeys.some(key => !hasOwn(rawGroups, key))) {
-		invalidHost("TAB_METADATA and TAB_GROUPS must contain the same tabs");
+	if (tabKeys.length !== groupKeys.length || tabKeys.some(key => !hasOwn(rawGroups, key))) {
+		invalidHost("settings tabs and TAB_GROUPS must contain the same tabs");
 	}
 	let tabLeads: ObjectRecord | undefined;
 	const rawTabLeads = host.tabLeads;
 	if (rawTabLeads !== undefined) {
 		if (!isRecord(rawTabLeads)) invalidHost("TAB_LEADS must be an object");
 		const leadKeys = Object.keys(rawTabLeads);
-		if (leadKeys.length !== metadataKeys.length || metadataKeys.some(key => !hasOwn(rawTabLeads, key))) {
-			invalidHost("TAB_LEADS and TAB_METADATA must contain the same tabs");
+		if (leadKeys.length !== tabKeys.length || tabKeys.some(key => !hasOwn(rawTabLeads, key))) {
+			invalidHost("TAB_LEADS and settings tabs must contain the same tabs");
 		}
-		for (const key of metadataKeys) {
+		for (const key of tabKeys) {
 			if (typeof rawTabLeads[key] !== "string") invalidHost(`TAB_LEADS.${key} must be a string`);
 		}
 		tabLeads = rawTabLeads;
@@ -567,15 +592,17 @@ function prepareSettingsTranslation(host: TranslationHost, dictionary: Dictionar
 	const changes: TranslationChange[] = [];
 	const preparedFields = new WeakMap<object, Set<string>>();
 	const tabGroups = Object.create(null) as Record<string, string[]>;
-	for (const key of metadataKeys) {
-		const tab = metadata[key];
-		if (!isRecord(tab)) invalidHost(`TAB_METADATA.${key} has an invalid shape`);
-		const label = tab.label;
-		const icon = tab.icon;
-		if (typeof label !== "string" || typeof icon !== "string") {
-			invalidHost(`TAB_METADATA.${key} has an invalid shape`);
+	for (const key of tabKeys) {
+		if (isRecord(metadata)) {
+			const tab = metadata[key];
+			if (!isRecord(tab)) invalidHost(`TAB_METADATA.${key} has an invalid shape`);
+			const label = tab.label;
+			const icon = tab.icon;
+			if (typeof label !== "string" || typeof icon !== "string") {
+				invalidHost(`TAB_METADATA.${key} has an invalid shape`);
+			}
+			prepareMetadataField(tab, "label", label, dictionary, changes, preparedFields);
 		}
-		prepareMetadataField(tab, "label", label, dictionary, changes, preparedFields);
 		if (tabLeads) prepareMetadataField(tabLeads, key, tabLeads[key], dictionary, changes, preparedFields);
 		const groups = rawGroups[key];
 		if (!isStringArray(groups)) invalidHost(`TAB_GROUPS.${key} must be a string array`);
@@ -590,7 +617,7 @@ function prepareSettingsTranslation(host: TranslationHost, dictionary: Dictionar
 	const settings = orderedSettings();
 	if (!Array.isArray(settings)) invalidHost("orderedSettings must return an array");
 	for (const [index, setting] of settings.entries()) {
-		prepareSetting(setting, metadata, tabGroups, dictionary, changes, preparedFields, index);
+		prepareSetting(setting, tabGroups, dictionary, changes, preparedFields, index);
 	}
 	return changes;
 }

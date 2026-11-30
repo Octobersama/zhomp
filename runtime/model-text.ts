@@ -160,6 +160,22 @@ export const MODEL_HUB_TEXT_KEYS = [
 	"{count} more",
 	"cycle {count}",
 	"Stop {count} of the quick-switch cycle",
+	" (off)",
+	" or ",
+	" · --models scope",
+	" · Cleared roles fall back to auto-selection",
+	"--models scope",
+	"Discovery endpoint {url} returned 404. Point baseUrl at the host that serves /models (usually .../v1).",
+	"Discovery failed: {error}",
+	"F6 manages access at {url}",
+	"Manage access",
+	"Off for this account · ",
+	"On · ",
+	"Providers",
+	"auto-selected",
+	"configured",
+	"fallbacks:{target}",
+	"for {target}",
 ] as const;
 
 export function findMissingModelHubTranslations(dictionary: Readonly<Record<string, unknown>>): string[] {

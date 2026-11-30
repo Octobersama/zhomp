@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { LaunchConfig } from "../runtime/host";
+import type { MenuModule } from "../runtime/menu-catalog";
 import { runCommand } from "./verification-fixtures";
 import { createPtyReplyWriter } from "./terminal-replies";
 
@@ -34,11 +35,17 @@ const vterm = await import(pathToFileURL(Bun.resolveSync("@oh-my-pi/pi-utils/vte
 	TerminalQueryResponder?: new () => { feed(chunk: string): string };
 	default: { Terminal: new (options: { cols: number; rows: number; scrollback: number; disableStdin: boolean }) => VirtualTerminal };
 };
-const catalogue = await import(pathToFileURL(join(installDir, "menu-catalog.ts")).href) as { MENU_MODULES: readonly import("../runtime/menu-catalog").MenuModule[] };
-const translator = await import(pathToFileURL(join(installDir, "menu-ui.ts")).href) as { translateMenuSource(source: string, module: import("../runtime/menu-catalog").MenuModule, dictionary: Readonly<Record<string, string>>): { supported: boolean } };
+const catalogue = await import(pathToFileURL(join(installDir, "menu-catalog.ts")).href) as { getMenuModules(version: string): readonly MenuModule[] };
+const translator = await import(pathToFileURL(join(installDir, "menu-ui.ts")).href) as { translateMenuSource(source: string, module: MenuModule, dictionary: Readonly<Record<string, string>>): { supported: boolean } };
 const dictionary = JSON.parse(readFileSync(launch.dictPath, "utf8")) as Record<string, string>;
-const gitUi = catalogue.MENU_MODULES.find(module => module.root === "tui" && module.path === "src/apps/git/git-tui.ts");
-const sourceSupported = gitUi !== undefined && translator.translateMenuSource(readFileSync(join(launch.host.tuiDir, gitUi.path), "utf8"), gitUi, dictionary).supported;
+const gitUiPaths = Bun.semver.satisfies(launch.host.version, ">=19.2.0")
+	? ["src/ui/apps/git/app.tsx", "src/ui/styles/apps/git/app.ts"]
+	: ["src/apps/git/git-tui.ts"];
+const gitModules = catalogue.getMenuModules(launch.host.version).filter(module => gitUiPaths.includes(module.path));
+const sourceSupported = gitModules.length === gitUiPaths.length && gitModules.every(module => {
+	const root = module.root === "agent" ? launch.host.packageDir : launch.host.tuiDir;
+	return translator.translateMenuSource(readFileSync(join(root, module.path), "utf8"), module, dictionary).supported;
+});
 const translatedBadge = dictionary.Untracked;
 assert.ok(typeof translatedBadge === "string" && translatedBadge.length > 0, "The shipped Git dictionary must cover Untracked");
 const emptyConfig = join(root, "empty.gitconfig");

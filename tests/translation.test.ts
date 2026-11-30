@@ -207,6 +207,72 @@ describe("translation boundary", () => {
 		strictEqual(isTranslationEnabled({ OMP_ZH_ENABLED: "1", OMP_ZH_PROCESS_ID: String(process.pid) }), true);
 	});
 
+	test("translates current settings metadata without inventing removed tab metadata", () => {
+		const { host, setting, groupList, optionList, validate } = createFixture();
+		const settingTabs = ["appearance"];
+		const currentHost: TranslationHost = {
+			orderedSettings: host.orderedSettings,
+			settingTabs,
+			tabGroups: host.tabGroups,
+		};
+		translateSettings(currentHost, {
+			General: "通用",
+			Theme: "主题",
+			"Choose a theme": "选择主题",
+			Dark: "深色",
+			"Dark theme": "深色主题",
+		});
+		strictEqual(currentHost.tabMetadata, undefined);
+		strictEqual(currentHost.settingTabs, settingTabs);
+		deepStrictEqual(settingTabs, ["appearance"]);
+		strictEqual(setting.ui.label, "主题");
+		strictEqual(setting.ui.group, "通用");
+		strictEqual(groupList[0], "通用");
+		strictEqual(setting.ui.options, optionList);
+		strictEqual(optionList[0]?.value, "dark");
+		strictEqual(optionList[0]?.label, "深色");
+		strictEqual(setting.validate, validate);
+	});
+
+	test("rejects mismatched current tab IDs before mutating any metadata", () => {
+		for (const settingTabs of [undefined, [], ["appearance", "appearance"], ["model"]]) {
+			const { host, setting, groupList } = createFixture();
+			throws(() => translateSettings({
+				orderedSettings: host.orderedSettings,
+				settingTabs,
+				tabGroups: host.tabGroups,
+			}, { Theme: "主题", General: "通用" }));
+			strictEqual(setting.ui.label, "Theme");
+			strictEqual(groupList[0], "General");
+		}
+	});
+
+	test("keeps current screen and mouse shortcut templates live and exact", () => {
+		const sources = [
+			"Where the session draws in a plain terminal (Tern draws its own): inline keeps the transcript in terminal scrollback; fullscreen uses the alternate screen with the composer pinned to the bottom and the transcript scrolled in omp (PgUp/PgDn, Ctrl+Home/Ctrl+End, mouse wheel), written to the terminal on exit unless Fullscreen Exit Transcript is off. Drag to select text; double-click selects a word, triple-click a line. {shift}+drag (Option+drag in iTerm2) bypasses omp selection",
+			"Capture mouse clicks in the main session so live subagent cards and HUD rows focus on click, with a hover highlight on the target, and clicks on extension-owned links reach their extension (the link-hint key picks them without the mouse). Native text selection becomes {shift}+drag while on, and in inline mode mouse capture stops native wheel scrolling — the terminal reports wheel ticks to omp instead — so scroll with the terminal's keyboard scrollback keys, or turn this off",
+		];
+		for (const source of sources) {
+			const { host, setting } = createFixture();
+			let shortcut = "Shift";
+			let suffix = "";
+			Object.defineProperty(setting.ui, "description", {
+				configurable: true,
+				get() { return source.replace("{shift}", shortcut) + suffix; },
+			});
+			translateSettings(host, { [source]: "保留快捷键 {shift}" });
+			for (const rendered of ["Shift", "⇧", "\x1b[33m⇧\x1b[0m"]) {
+				shortcut = rendered;
+				strictEqual(setting.ui.description, `保留快捷键 ${rendered}`);
+			}
+			suffix = " custom";
+			strictEqual(setting.ui.description, source.replace("{shift}", shortcut) + suffix);
+			suffix = "";
+			translateSettings(host, { [source]: "缺少快捷键占位符" });
+			strictEqual(setting.ui.description, source.replace("{shift}", shortcut));
+		}
+	});
+
 	test("validates the complete host before making a partial mutation", () => {
 		const { host } = createFixture();
 		const tab = host.tabMetadata as { appearance: { label: string; icon: string } };

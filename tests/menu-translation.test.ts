@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, test } from "bun:test";
-import { MENU_TEXT_KEYS } from "../runtime/menu-catalog";
+import { getMenuModules, MENU_MODULES, MENU_TEXT_KEYS } from "../runtime/menu-catalog";
 import type { MenuModule } from "../runtime/menu-catalog";
 import { translateMenuSource } from "../runtime/menu-ui";
 import { parseDictionaryText } from "./dictionary-validation";
@@ -110,6 +110,52 @@ describe("menu translation catalogue", () => {
 				const consumer = await import(pathToFileURL(file).href) as { renderMenu(): string[] };
 				deepStrictEqual(consumer.renderMenu(), candidate.expected, candidate.name);
 			}
+		} finally {
+			removeTree(root);
+		}
+	});
+
+	test("host versions select separate legacy and current application inventories", () => {
+		strictEqual(getMenuModules("19.1.1"), MENU_MODULES);
+		strictEqual(getMenuModules("18.3.2"), MENU_MODULES);
+		const current = getMenuModules("19.3.0");
+		strictEqual(getMenuModules("19.2.0"), current);
+		strictEqual(current.some(module => module.path === "src/ui/overlays/pickers/queue-mode-selector.tsx"), true);
+		strictEqual(current.some(module => module.root === "tui" && module.path.startsWith("src/overlays/")), false);
+		strictEqual(current.some(module => module.path === "src/slash-commands/seance.ts"), false);
+		strictEqual(new Set(current.map(module => `${module.root}:${module.path}`)).size, current.length);
+	});
+
+	test("TSX translation preserves the host JSX pragma through Bun module loading", async () => {
+		const prelude = "/** @jsxImportSource @oh-my-pi/pi-tui */\n";
+		const source = `\uFEFF${prelude}export const view = <text text="Settings" />;`;
+		const module: MenuModule = {
+			root: "agent",
+			path: "src/ui/menu.tsx",
+			patches: [{ before: 'text="Settings"', after: 'text={__zhompMenuText("Settings")}' }],
+		};
+		const result = translateMenuSource(source, module, { Settings: "设置" });
+		strictEqual(result.supported, true);
+		strictEqual(result.source.startsWith(`\uFEFF${prelude}`), true);
+		const root = makeTempDir("zhomp-menu-jsx-runtime");
+		try {
+			// The isolated runtime records which factory the real Bun TSX loader selects.
+			// A lost pragma would resolve React instead of this package and fail the import.
+			const runtime = join(root, "node_modules", "@oh-my-pi", "pi-tui");
+			writeText(join(runtime, "package.json"), JSON.stringify({
+				name: "@oh-my-pi/pi-tui",
+				type: "module",
+				exports: { "./jsx-runtime": "./jsx-runtime.js", "./jsx-dev-runtime": "./jsx-runtime.js" },
+			}));
+			writeText(join(runtime, "jsx-runtime.js"), [
+				"export function jsx(type, props) { return { type, props }; }",
+				"export { jsx as jsxs, jsx as jsxDEV };",
+			].join("\n"));
+			const path = join(root, "translated.tsx");
+			writeText(path, result.source);
+			// Runtime-selected fixture module: this exercises the same TSX loading boundary as preload.
+			const loaded = await import(pathToFileURL(path).href) as { view: unknown };
+			deepStrictEqual(loaded.view, { type: "text", props: { text: "设置" } });
 		} finally {
 			removeTree(root);
 		}

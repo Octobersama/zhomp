@@ -266,7 +266,7 @@ async function verifyInstalledSettingsSurface(host: HostPackage, env: NodeJS.Pro
 	assertion(surface !== null && typeof surface === "object" && !Array.isArray(surface), "real settings integration must emit a clean structured surface result");
 	assertion(
 		"loader" in surface && surface.loader === true &&
-		"component" in surface && surface.component === "SettingsSelectorComponent" &&
+		"component" in surface && surface.component === (host.modelHubPath.endsWith(".tsx") ? "SettingsWindow" : "SettingsSelectorComponent") &&
 		"label" in surface && surface.label === "深色主题",
 		"real settings selector must surface translated UI text",
 	);
@@ -456,7 +456,7 @@ async function verifyInstalledModelSurface(host: HostPackage, env: NodeJS.Proces
 	assertion(surface !== null && typeof surface === "object" && !Array.isArray(surface), `ModelHub ${mode} must emit a clean structured surface result`);
 	assertion(
 		"mode" in surface && surface.mode === mode &&
-		"component" in surface && surface.component === "ModelHubComponent",
+		"component" in surface && surface.component === (host.modelHubPath.endsWith(".tsx") ? "ModelHub" : "ModelHubComponent"),
 		`ModelHub ${mode} did not surface its real component`,
 	);
 	assertion(
@@ -470,12 +470,17 @@ async function verifyInstalledModelSurface(host: HostPackage, env: NodeJS.Proces
 	} else {
 		assertion(typeof title === "string" && title !== "Models", "the real ModelHub title must display the dictionary text");
 		assertion("configWrites" in surface && surface.configWrites === 0, "the translated probe must not persist user settings");
-		const nativeDescribe = "nativeDescribe" in surface ? surface.nativeDescribe : undefined;
-		assertion(
-			typeof nativeDescribe === "string" &&
-			(nativeDescribe === `covered@${host.version}` || nativeDescribe === `unavailable@${host.version}`),
-			`native describe capability evidence is missing for OMP ${host.version}`,
-		);
+		if (host.modelHubPath.endsWith(".tsx")) {
+			assertion("nativeTree" in surface && surface.nativeTree === true && "terminalRows" in surface && surface.terminalRows === true,
+				"ModelHub must exercise both current native nodes and terminal rows");
+		} else {
+			const nativeDescribe = "nativeDescribe" in surface ? surface.nativeDescribe : undefined;
+			assertion(
+				typeof nativeDescribe === "string" &&
+				(nativeDescribe === `covered@${host.version}` || nativeDescribe === `unavailable@${host.version}`),
+				`native describe capability evidence is missing for OMP ${host.version}`,
+			);
+		}
 		if (mode === "hostile") {
 			assertion(
 				typeof title === "string" && title.includes("__zhompModelUiInjected") &&
@@ -534,6 +539,13 @@ async function verifyInstalledConsumers(host: HostPackage, env: NodeJS.ProcessEn
 		await verifyInstalledInterfaceProbe(host, env, "integration-git-cli.ts", "GitCLI"),
 		await verifyInstalledInterfaceProbe(host, env, "integration-startup-surface.ts", "StartupUI"),
 	];
+	if (Bun.semver.satisfies(host.version, ">=19.2.0")) {
+		for (const mode of modes) {
+			outputs.push(await verifyInstalledInterfaceProbe(host, env, "integration-current-menu-surface.ts", "CurrentMenus", mode));
+			outputs.push(await verifyInstalledModelSurface(host, env, mode));
+		}
+		return outputs.join("\n");
+	}
 	for (const mode of modes) {
 		outputs.push(await verifyInstalledMenuSurface(host, env, mode));
 		outputs.push(await verifyInstalledModelSurface(host, env, mode));

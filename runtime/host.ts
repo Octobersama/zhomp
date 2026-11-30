@@ -155,8 +155,13 @@ export function validatePackage(input: string, range: string): HostPackage {
 	const settingsUiPath = resolveHostModule(packageDir, "@oh-my-pi/pi-coding-agent/config/settings-ui", "config/settings-ui");
 	const cliCommandsPath = resolveHostModule(packageDir, "@oh-my-pi/pi-coding-agent/cli-commands", "cli-commands");
 	const cliArgsPath = resolveHostModule(packageDir, "@oh-my-pi/pi-coding-agent/cli/args", "cli/args");
-	const settingsDefsPath = resolveHostModule(packageDir, "@oh-my-pi/pi-tui/overlays/settings-defs", "pi-tui/overlays/settings-defs");
-	const modelHubPath = resolveHostModule(packageDir, "@oh-my-pi/pi-tui/overlays/model-hub", "pi-tui/overlays/model-hub");
+	const hostUi = Bun.semver.satisfies(version, ">=19.2.0");
+	const settingsDefsPath = resolveHostModule(packageDir,
+		hostUi ? "@oh-my-pi/pi-coding-agent/config/settings-defs" : "@oh-my-pi/pi-tui/overlays/settings-defs",
+		"settings definitions");
+	const modelHubPath = resolveHostModule(packageDir,
+		hostUi ? join(packageDir, "src/ui/overlays/pickers/model-hub.tsx") : "@oh-my-pi/pi-tui/overlays/model-hub",
+		"model hub");
 	const slashCommandsPath = resolveSlashCommandsPath(packageDir);
 
 	const requiredExports = [
@@ -164,7 +169,7 @@ export function validatePackage(input: string, range: string): HostPackage {
 		[settingsUiPath, ["createSettingsHost"]],
 		[cliCommandsPath, ["resolveCliArgv", "LAUNCH_FLAG_COMMANDS"]],
 		[cliArgsPath, ["parseArgs"]],
-		[modelHubPath, ["ModelHubComponent"]],
+		[modelHubPath, [hostUi ? "ModelHub" : "ModelHubComponent"]],
 	] as const;
 	for (const [path, names] of requiredExports) {
 		const source = readFileSync(path, "utf8");
@@ -173,15 +178,16 @@ export function validatePackage(input: string, range: string): HostPackage {
 		}
 	}
 
-	const { packageDir: tuiDir, metadata: tui } = resolvePackageRoot(settingsDefsPath, "@oh-my-pi/pi-tui");
+	const tuiEntry = hostUi ? resolveHostModule(packageDir, "@oh-my-pi/pi-tui", "pi-tui") : settingsDefsPath;
+	const { packageDir: tuiDir, metadata: tui } = resolvePackageRoot(tuiEntry, "@oh-my-pi/pi-tui");
 	const tuiVersion = tui.version;
 	const tuiRange = metadata.dependencies?.["@oh-my-pi/pi-tui"];
 	if (!isStrictSemver(tuiVersion) || typeof tuiRange !== "string" || !Bun.semver.satisfies(tuiVersion, tuiRange)) {
 		throw new Error(`The host's pi-tui dependency does not satisfy ${String(tuiRange)}.`);
 	}
 	const defsSource = readFileSync(settingsDefsPath, "utf8");
-	if (!hasExport(defsSource, "TAB_METADATA") || !hasExport(defsSource, "TAB_GROUPS")) {
-		throw new Error("Missing pi-tui settings definitions.");
+	if (!hasExport(defsSource, hostUi ? "SETTING_TABS" : "TAB_METADATA") || !hasExport(defsSource, "TAB_GROUPS")) {
+		throw new Error("Missing host settings definitions.");
 	}
 
 	return { packageDir, version, cliPath, tuiDir, allSettingsPath, settingsUiPath, settingsDefsPath, modelHubPath, cliCommandsPath, cliArgsPath, slashCommandsPath };

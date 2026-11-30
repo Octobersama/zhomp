@@ -3,6 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { LaunchConfig } from "../runtime/host";
+import { verifyModelJsxSurface } from "./integration-model-jsx-surface";
 
 interface InstalledHostApi {
 	readLaunchConfig(configPath: string): LaunchConfig;
@@ -478,6 +479,10 @@ const installedExtension = await import(pathToFileURL(launch.extensionPath).href
 	preparePreloadDisplayTranslations(config: typeof launch, configPath: string): Promise<void>;
 };
 await installedExtension.preparePreloadDisplayTranslations(launch, configPath);
+
+if (launch.host.modelHubPath.endsWith(".tsx")) {
+	await verifyModelJsxSurface({ launch, probeRoot, mode, dictionary });
+} else {
 
 const settingsPath = Bun.resolveSync("@oh-my-pi/pi-coding-agent/config/settings", launch.host.packageDir);
 const settingsModule = await import(pathToFileURL(settingsPath).href) as SettingsModuleApi;
@@ -1649,4 +1654,5 @@ try {
 } finally {
 	for (const hub of fixtureHubs) hub.dispose();
 	settingsModule.resetSettingsForTest();
+}
 }

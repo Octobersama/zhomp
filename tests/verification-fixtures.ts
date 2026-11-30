@@ -117,15 +117,17 @@ export function resolveCliArgv(args: string[]) {
 `);
 	writeText(join(packageDir, "src/cli/args.ts"), `export function parseArgs(args: string[]) {
 	let noExtensions = false;
+	let noTools = false;
 	for (let i = 0; i < args.length; i++) {
 		const token = args[i];
 		if (token === "--") break;
 		const equals = token.indexOf("=");
 		const name = equals < 0 ? token : token.slice(0, equals);
 		if (name === "--no-extensions") noExtensions = true;
+		else if (name === "--no-tools") noTools = true;
 		else if (name === "--system-prompt" && equals < 0 && i + 1 < args.length) i++;
 	}
-	return { noExtensions };
+	return { noExtensions, noTools };
 }
 `);
 	const tui = join(root, "node_modules", "@oh-my-pi", "pi-tui");
@@ -133,9 +135,15 @@ export function resolveCliArgv(args: string[]) {
 		name: "@oh-my-pi/pi-tui",
 		version,
 		type: "module",
-		exports: { "./*": "./src/*.ts" },
+		exports: { ".": "./src/index.ts", "./*": "./src/*.ts" },
 	}));
-	writeText(join(tui, "src/overlays/settings-defs.ts"), "export const TAB_METADATA={}; export const TAB_GROUPS={};\n");
-	writeText(join(tui, "src/overlays/model-hub.ts"), "export class ModelHubComponent {}\n");
+	writeText(join(tui, "src/index.ts"), "export {};\n");
+	if (Bun.semver.satisfies(version, ">=19.2.0")) {
+		writeText(join(packageDir, "src/config/settings-defs.ts"), "export const SETTING_TABS=[]; export const TAB_GROUPS={};\n");
+		writeText(join(packageDir, "src/ui/overlays/pickers/model-hub.tsx"), "export function ModelHub() { return null; }\n");
+	} else {
+		writeText(join(tui, "src/overlays/settings-defs.ts"), "export const TAB_METADATA={}; export const TAB_GROUPS={};\n");
+		writeText(join(tui, "src/overlays/model-hub.ts"), "export class ModelHubComponent {}\n");
+	}
 	return packageDir;
 }

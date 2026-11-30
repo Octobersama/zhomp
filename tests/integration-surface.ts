@@ -1,8 +1,9 @@
 import { strictEqual, ok, deepStrictEqual } from "node:assert";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { readFileSync, writeFileSync } from "node:fs";
-import type { LaunchConfig } from "../runtime/host";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import type { HostPackage, LaunchConfig } from "../runtime/host";
+import { createCurrentUiFixture } from "./current-ui-fixtures";
 
 interface InstalledHostApi {
 	readLaunchConfig(configPath: string): LaunchConfig;
@@ -180,6 +181,13 @@ interface SettingsSurfaceHost {
 
 interface SettingsUiModule {
 	createSettingsHost(): SettingsSurfaceHost;
+}
+
+interface CurrentSettingsWindowModule {
+	SettingsWindow(props: {
+		context: { settings: SettingsSurfaceHost; availableThinkingLevels: readonly string[]; availableThemes: readonly string[]; providers: readonly string[] };
+		callbacks: { onChange(path: string, value: unknown): void; onCancel(): void };
+	}): unknown;
 }
 
 interface ThemeModule {
@@ -424,14 +432,63 @@ function translatedSettingDescription(
 	if (candidates) throw new Error(`Missing exact dictionary translation for static settings description ${description.path}: ${source}`);
 	return source;
 }
+
+async function renderCurrentSettingsSurface(
+	host: HostPackage,
+	settings: SettingsSurfaceHost,
+	tabIds: readonly string[],
+	dictionary: Record<string, string>,
+): Promise<string> {
+	const fixture = await createCurrentUiFixture(host);
+	const window = await fixture.loadModule("src/ui/overlays/settings/settings.tsx") as CurrentSettingsWindowModule;
+	const component = fixture.render(() => window.SettingsWindow({
+		context: { settings, availableThinkingLevels: [], availableThemes: ["dark"], providers: [] },
+		callbacks: {
+			onChange() { throw new Error("Rendering must not change stored settings"); },
+			onCancel() {},
+		},
+	}), { width: 160, height: 60 });
+	try {
+		const rendered = component.text;
+		const prefs = component.nodes("prefs")[0];
+		if (!prefs) throw new Error("The real SettingsWindow did not render a prefs node");
+		const pages = prefs.props().pages as readonly { id: string; label: string }[];
+		deepStrictEqual(pages.slice(0, tabIds.length).map(page => page.id), tabIds);
+		const expectedPages: Record<string, readonly [string, string]> = {
+			appearance: ["Appearance", "Theme, composer, status line and how the transcript renders."],
+			model: ["Model", "Thinking, sampling, the system prompt, retries and the helper models."],
+			interaction: ["Interaction", "Input, approvals, notifications, speech and what happens at startup."],
+			context: ["Context", "What the model sees, and when and how the conversation compacts."],
+			memory: ["Memory", "What omp remembers across sessions and where it keeps it."],
+			files: ["Files", "How files are read, summarized and edited, and the language servers."],
+			shell: ["Shell", "The bash tool and the eval runtimes."],
+			tools: ["Tools", "Which tools the model has, their limits and the external integrations."],
+			tasks: ["Tasks", "Modes, subagents, isolation and custom commands."],
+			providers: ["Providers", "Services, provider protocols, timeouts and privacy."],
+		};
+		for (const id of tabIds) {
+			const expected = expectedPages[id];
+			if (!expected) throw new Error(`Unknown settings page: ${id}`);
+			strictEqual(pages.find(page => page.id === id)?.label, dictionary[expected[0]], `${id} page label`);
+			ok(component.dispatch(prefs, { type: "action", act: "page", value: id, mods: [] }));
+			strictEqual(prefs.props().page, id, `${id} page ID`);
+			strictEqual(prefs.props().lead, dictionary[expected[1]], `${id} page lead`);
+		}
+		return rendered;
+	} finally {
+		component.dispose();
+	}
+}
 // Canonical key-hint templates mirror the host's template-first description translation.
 const getterDescriptionTemplateKeys: Record<string, string | readonly string[]> = {
 	"tui.codexResetFireworks": "Celebrate unscheduled Codex weekly usage resets and newly banked saved resets with a top-third fireworks overlay that remains until {escape}",
+	"tui.screen": "Where the session draws in a plain terminal (Tern draws its own): inline keeps the transcript in terminal scrollback; fullscreen uses the alternate screen with the composer pinned to the bottom and the transcript scrolled in omp (PgUp/PgDn, Ctrl+Home/Ctrl+End, mouse wheel), written to the terminal on exit unless Fullscreen Exit Transcript is off. Drag to select text; double-click selects a word, triple-click a line. {shift}+drag (Option+drag in iTerm2) bypasses omp selection",
 	"tui.mouse": [
 		"Capture mouse clicks in the main session so live subagent cards and HUD rows focus on click, with a hover highlight on the target. Native text selection becomes {shift}+drag and wheel scroll becomes {shift}+wheel while on",
 		"Capture mouse clicks in the main session so live subagent cards and HUD rows focus on click, with a hover highlight on the target, and clicks on extension-owned links reach their extension (the link-hint key picks them without the mouse). Native text selection becomes {shift}+drag and wheel scroll becomes {shift}+wheel while on",
 		"Capture mouse clicks in the main session so live subagent cards and HUD rows focus on click, with a hover highlight on the target. Native text selection becomes {shift}+drag while on, and mouse capture stops wheel scrolling — the terminal reports wheel ticks to omp instead — so scroll with the terminal's keyboard scrollback keys, or turn this off",
 		"Capture mouse clicks in the main session so live subagent cards and HUD rows focus on click, with a hover highlight on the target, and clicks on extension-owned links reach their extension (the link-hint key picks them without the mouse). Native text selection becomes {shift}+drag while on, and mouse capture stops wheel scrolling — the terminal reports wheel ticks to omp instead — so scroll with the terminal's keyboard scrollback keys, or turn this off",
+		"Capture mouse clicks in the main session so live subagent cards and HUD rows focus on click, with a hover highlight on the target, and clicks on extension-owned links reach their extension (the link-hint key picks them without the mouse). Native text selection becomes {shift}+drag while on, and in inline mode mouse capture stops native wheel scrolling — the terminal reports wheel ticks to omp instead — so scroll with the terminal's keyboard scrollback keys, or turn this off",
 	],
 	"composer.predictionAlternatives": "Ask for up to four distinct predictions instead of one, most likely first. The ghost text shows the first one your draft matches; after inserting one, press {tab} again to pick another. The same single request returns a few more output tokens",
 	"tui.vimMode": "Modal prompt editing. {escape} leaves Insert mode; Normal mode has hjkl, 0, $, ^, w, b, e, gg, G, counts, x/D/C, dd/yy, p and u; operators take motions or text objects (diw, ca(, dap); v/V start a Visual selection that y copies and d deletes",
@@ -457,6 +514,7 @@ const installedHostPath = join(dirname(configPath), "host.ts");
 const installedHost = await import(pathToFileURL(installedHostPath).href) as InstalledHostApi;
 const launch: LaunchConfig = installedHost.readLaunchConfig(configPath);
 const { host, extensionPath } = launch;
+const currentUi = Bun.semver.satisfies(host.version, ">=19.2.0");
 // Match launch.ts: register source hooks before any selected-host module can cache settings-ui.
 const installedExtension = (await import(pathToFileURL(extensionPath).href)) as InstalledExtensionApi;
 process.env.OMP_ZH_ENABLED = "1";
@@ -477,14 +535,20 @@ try {
 	process.env[fallbackEnvName] = fallbackEnvValue;
 	await settingsModule.Settings.init({ cwd: root, agentDir: root, inMemory: true, readOnly: true });
 	const defs = await import(pathToFileURL(host.settingsDefsPath).href);
-	const theme = await import(pathToFileURL(Bun.resolveSync("@oh-my-pi/pi-tui/theme/theme", host.packageDir)).href) as ThemeModule;
+	let theme: ThemeModule;
+	if (currentUi) {
+		const service = await import(pathToFileURL(Bun.resolveSync("@oh-my-pi/pi-coding-agent/ui/theme/service", host.packageDir)).href) as { initTheme(options: { symbolPreset: string }): void };
+		theme = { initThemeSync: preset => service.initTheme({ symbolPreset: preset }) };
+	} else {
+		theme = await import(pathToFileURL(Bun.resolveSync("@oh-my-pi/pi-tui/theme/theme", host.packageDir)).href) as ThemeModule;
+	}
 	const settingTabIdsBefore = [...defs.SETTING_TABS] as string[];
 	const nativeTabLeads = defs.TAB_LEADS as Record<string, string> | undefined;
 	const nativeTabLeadsBefore = nativeTabLeads ? { ...nativeTabLeads } : undefined;
 	const nativeTabLeadKeysBefore = nativeTabLeads ? Object.keys(nativeTabLeads) : undefined;
-	const nativeTabMetadata = defs.TAB_METADATA as Record<string, { label: string; icon: string }>;
+	const nativeTabMetadata = defs.TAB_METADATA as Record<string, { label: string; icon: string }> | undefined;
 	const nativeTabMetadataBefore = Object.fromEntries(
-		Object.entries(nativeTabMetadata).map(([tab, metadata]) => [tab, { label: metadata.label, icon: metadata.icon }]),
+		Object.entries(nativeTabMetadata ?? {}).map(([tab, metadata]) => [tab, { label: metadata.label, icon: metadata.icon }]),
 	);
 	const nativeTabGroups = defs.TAB_GROUPS as Record<string, readonly string[]>;
 	const nativeTabGroupValuesBefore = Object.fromEntries(
@@ -499,7 +563,9 @@ try {
 		description => description.descriptor?.get && Object.hasOwn(getterDescriptionTemplateKeys, description.path),
 	);
 	const keyHints: KeyHintModule | undefined = hasGetterDescriptionTemplate
-		? (await import(pathToFileURL(Bun.resolveSync("@oh-my-pi/pi-tui/key-hint-format", host.packageDir)).href)) as KeyHintModule
+		? (await import(pathToFileURL(Bun.resolveSync(currentUi
+			? "@oh-my-pi/pi-coding-agent/ui/keys/hints"
+			: "@oh-my-pi/pi-tui/key-hint-format", host.packageDir)).href)) as KeyHintModule
 		: undefined;
 	// This path is static on the minimum host and getter-shaped on newer hosts.
 	if (!rawSettingDescriptions.some(description => description.path === "spelling.autocomplete")) {
@@ -511,6 +577,7 @@ try {
 		rawSettingDescriptions.some(description => description.path === "retry.waitForUsageReset");
 	if (hasCurrentDescriptionSet) {
 		for (const path of Object.keys(getterDescriptionTemplateKeys)) {
+			if (path === "tui.screen" && !currentUi) continue;
 			if (!rawSettingDescriptions.some(description => description.path === path)) {
 				throw new Error(`Current settings host is missing initialized description metadata: ${path}`);
 			}
@@ -559,7 +626,7 @@ try {
 	strictEqual(defs.TAB_METADATA, nativeTabMetadata, "translation must preserve native tab metadata identity");
 	strictEqual(defs.TAB_GROUPS, nativeTabGroups, "translation must preserve native tab groups identity");
 	for (const [tab, source] of Object.entries(nativeTabMetadataBefore)) {
-		const current = nativeTabMetadata[tab];
+		const current = nativeTabMetadata?.[tab];
 		if (!current) throw new Error(`Missing native settings tab metadata: ${tab}`);
 		strictEqual(current.label, translateDictionaryText(dictionary, source.label), `${tab} tab label`);
 		strictEqual(current.icon, source.icon, `${tab} tab icon`);
@@ -622,7 +689,9 @@ try {
 	strictEqual(process.env[overrideEnvName], overrideEnvValue);
 	strictEqual(process.env[fallbackEnvName], fallbackEnvValue);
 
-	const autocompletePath = Bun.resolveSync("@oh-my-pi/pi-tui/autocomplete", host.packageDir);
+	const autocompletePath = Bun.resolveSync(currentUi
+		? "@oh-my-pi/pi-coding-agent/autocomplete/autocomplete"
+		: "@oh-my-pi/pi-tui/autocomplete", host.packageDir);
 	const autocomplete = (await import(pathToFileURL(autocompletePath).href)) as CombinedAutocompleteApi;
 	const tuiCommands = [...slashRegistry.BUILTIN_SLASH_COMMANDS];
 	const baseProvider = new autocomplete.CombinedAutocompleteProvider(tuiCommands, root);
@@ -664,10 +733,14 @@ try {
 	});
 	const init = fileCommands.find(command => command.name === "init" && command.source === "bundled");
 	ok(init, "real host slash loader must expose its bundled /init command");
+	// Match the host loader's descriptor split, while retaining the legacy bundled export.
+	const annotateModulePath = existsSync(join(host.packageDir, "src/extensibility/custom-commands/bundled/annotate/command.ts"))
+		? "@oh-my-pi/pi-coding-agent/extensibility/custom-commands/bundled/annotate/command"
+		: "@oh-my-pi/pi-coding-agent/extensibility/custom-commands/bundled/annotate";
 	const [greenModule, reviewModule, annotateModule] = (await Promise.all([
 		import(pathToFileURL(Bun.resolveSync("@oh-my-pi/pi-coding-agent/extensibility/custom-commands/bundled/ci-green", host.packageDir)).href),
 		import(pathToFileURL(Bun.resolveSync("@oh-my-pi/pi-coding-agent/extensibility/custom-commands/bundled/review", host.packageDir)).href),
-		import(pathToFileURL(Bun.resolveSync("@oh-my-pi/pi-coding-agent/extensibility/custom-commands/bundled/annotate", host.packageDir)).href),
+		import(pathToFileURL(Bun.resolveSync(annotateModulePath, host.packageDir)).href),
 	])) as [HostCustomCommandModule, HostCustomCommandModule, HostCustomCommandModule];
 	const fixedCommands: TuiBuiltinCommand[] = [
 		...[greenModule.GreenCommand, reviewModule.ReviewCommand, annotateModule.AnnotateCommand].map(Command => {
@@ -768,53 +841,61 @@ try {
 	strictEqual(ui.createSettingsHost().entries.find(entry => entry.path === dark.id)?.ui?.label, "深色主题");
 	theme.initThemeSync("unicode");
 
-	const selector = await import(pathToFileURL(Bun.resolveSync("@oh-my-pi/pi-tui/overlays/settings-selector", host.packageDir)).href);
-	// The appearance tab never touches plugin managers; unexpected plugin access must fail.
-	const plugins = new Proxy({}, { get() { throw new Error("Unexpected plugin manager access in appearance render"); } });
-	const component = new selector.SettingsSelectorComponent({ settings: after, plugins, availableThinkingLevels: [], thinkingLevel: undefined, availableThemes: ["dark"], providers: [] }, {
-		onChange() { throw new Error("Rendering must not change stored settings"); },
-		onCancel() {},
-	});
-	const rendered = component.render(160).map((line: string) => Bun.stripANSI(line)).join("\n");
+	let rendered: string;
+	let componentName: string;
+	if (currentUi) {
+		rendered = await renderCurrentSettingsSurface(host, after, settingTabIdsBefore, dictionary);
+		componentName = "SettingsWindow";
+	} else {
+		const selector = await import(pathToFileURL(Bun.resolveSync("@oh-my-pi/pi-tui/overlays/settings-selector", host.packageDir)).href);
+		// The appearance tab never touches plugin managers; unexpected plugin access must fail.
+		const plugins = new Proxy({}, { get() { throw new Error("Unexpected plugin manager access in appearance render"); } });
+		const component = new selector.SettingsSelectorComponent({ settings: after, plugins, availableThinkingLevels: [], thinkingLevel: undefined, availableThemes: ["dark"], providers: [] }, {
+			onChange() { throw new Error("Rendering must not change stored settings"); },
+			onCancel() {},
+		});
+		rendered = component.render(160).map((line: string) => Bun.stripANSI(line)).join("\n");
+		if (nativeTabLeadsBefore) {
+			const describeContext = {
+				cols: 160,
+				reduceMotion: false,
+				dark: false,
+				supports: (kind: string) => kind === "prefs",
+				feature: () => false,
+			};
+			for (let index = 0; index < settingTabIdsBefore.length; index++) {
+				if (index > 0) component.handleInput(String.fromCharCode(27) + "[C");
+				const described = component.describe(describeContext) as {
+					k: string;
+					p?: { page?: string; lead?: string; pages?: readonly { id: string }[] };
+				};
+				if (described.k !== "prefs" || !described.p) throw new Error("The native SettingsSelector must describe a prefs page");
+				const tabId = settingTabIdsBefore[index];
+				if (tabId === undefined) throw new Error("The native settings tab list changed while describing leads");
+				const sourceLead: string | undefined = nativeTabLeadsBefore[tabId];
+				if (typeof sourceLead !== "string") throw new Error(`Missing selected-host settings lead: ${tabId}`);
+				const translatedLead: string | undefined = dictionary[sourceLead];
+				if (typeof translatedLead !== "string" || translatedLead.length === 0 || translatedLead === sourceLead) {
+					throw new Error(`Missing settings lead translation: ${tabId}`);
+				}
+				strictEqual(described.p.page, tabId, `${tabId} must retain its native page ID`);
+				strictEqual(described.p.lead, translatedLead, `${tabId} native prefs lead`);
+				deepStrictEqual(
+					described.p.pages?.slice(0, settingTabIdsBefore.length).map(page => page.id),
+					settingTabIdsBefore,
+					"native prefs page IDs must remain unchanged",
+				);
+			}
+		}
+		componentName = "SettingsSelectorComponent";
+	}
 	writeFileSync(join(root, "settings-render.txt"), rendered);
 	ok(rendered.includes("外观"), "real tab bar must contain translated Appearance");
-	if (nativeTabLeadsBefore) {
-		const describeContext = {
-			cols: 160,
-			reduceMotion: false,
-			dark: false,
-			supports: (kind: string) => kind === "prefs",
-			feature: () => false,
-		};
-		for (let index = 0; index < settingTabIdsBefore.length; index++) {
-			if (index > 0) component.handleInput(String.fromCharCode(27) + "[C");
-			const described = component.describe(describeContext) as {
-				k: string;
-				p?: { page?: string; lead?: string; pages?: readonly { id: string }[] };
-			};
-			if (described.k !== "prefs" || !described.p) throw new Error("The native SettingsSelector must describe a prefs page");
-			const tabId = settingTabIdsBefore[index];
-			if (tabId === undefined) throw new Error("The native settings tab list changed while describing leads");
-			const sourceLead: string | undefined = nativeTabLeadsBefore[tabId];
-			if (typeof sourceLead !== "string") throw new Error(`Missing selected-host settings lead: ${tabId}`);
-			const translatedLead: string | undefined = dictionary[sourceLead];
-			if (typeof translatedLead !== "string" || translatedLead.length === 0 || translatedLead === sourceLead) {
-				throw new Error(`Missing settings lead translation: ${tabId}`);
-			}
-			strictEqual(described.p.page, tabId, `${tabId} must retain its native page ID`);
-			strictEqual(described.p.lead, translatedLead, `${tabId} native prefs lead`);
-			deepStrictEqual(
-				described.p.pages?.slice(0, settingTabIdsBefore.length).map(page => page.id),
-				settingTabIdsBefore,
-				"native prefs page IDs must remain unchanged",
-			);
-		}
-	}
 	ok(rendered.includes("深色主题"), "real settings list must contain translated Dark Theme");
 	console.log(JSON.stringify({
 		entries: after.entries.length,
 		loader: true,
-		component: "SettingsSelectorComponent",
+		component: componentName,
 		label: "深色主题",
 		slash: {
 			registered: true,

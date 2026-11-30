@@ -17,14 +17,25 @@ import { makeTempDir, removeTree, runCommand, writeText } from "./verification-f
 const repoDir = dirname(dirname(fileURLToPath(import.meta.url)));
 const host = discoverPackage(readSupportPolicy(repoDir).range);
 const modelHubSource = readFileSync(host.modelHubPath, "utf8");
+const modelHubModules = host.modelHubPath.endsWith(".tsx")
+	? [
+		{ path: host.modelHubPath, source: modelHubSource, loader: "tsx" as const },
+		...["model-hub-state.ts", "../../styles/pickers/model-hub.ts"].map(relativePath => {
+			const path = join(dirname(host.modelHubPath), relativePath);
+			return { path, source: readFileSync(path, "utf8"), loader: "ts" as const };
+		}),
+	]
+	: [{ path: host.modelHubPath, source: modelHubSource, loader: "ts" as const }];
 const dictionary: Dictionary = parseDictionaryText(readFileSync(join(repoDir, "dict", "zh-CN.json"), "utf8")) ?? {};
 
 describe("ModelHub translation fail-closed behavior", () => {
 	test("leaves omitted dictionary entries unchanged in the supported source", () => {
-		const translated = translateModelHubSource(modelHubSource, {});
-		strictEqual(translated.supported, true);
-		strictEqual(translated.translated, 0);
-		strictEqual(translated.source, modelHubSource);
+		for (const { path, source } of modelHubModules) {
+			const translated = translateModelHubSource(source, {});
+			strictEqual(translated.supported, true, path);
+			strictEqual(translated.translated, 0, path);
+			strictEqual(translated.source, source, path);
+		}
 	});
 	test("validates the shipped ModelHub dictionary against the shared catalogue", () => {
 		deepStrictEqual(findMissingModelHubTranslations(dictionary), [], "every live ModelHub label needs a Chinese translation");
@@ -46,6 +57,48 @@ describe("ModelHub translation fail-closed behavior", () => {
 			deepStrictEqual(translationPlaceholders.sort(), keyPlaceholders.sort(), `translation placeholders must match ${key}`);
 		}
 		deepStrictEqual(whitespaceErrors, [], "catalogue translations must preserve leading and trailing spaces");
+	});
+
+	test("translates every current module into valid TypeScript or JSX", () => {
+		for (const { path, source, loader } of modelHubModules) {
+			const translated = translateModelHubSource(source, dictionary);
+			strictEqual(translated.supported, true, path);
+			strictEqual(translated.translated > 0, true, path);
+			new Bun.Transpiler({ loader, target: "bun" }).transformSync(translated.source);
+			if (loader === "tsx") {
+				strictEqual(translated.source.startsWith("/** @jsxImportSource @oh-my-pi/pi-tui */"), true);
+				strictEqual(translated.source.includes('import { modelPreview } from "./model-browser";'), true,
+					"the shared ModelBrowser preview must keep its original import");
+			}
+		}
+	});
+
+	test("rejects drift in any current JSX module without a partial rewrite", () => {
+		if (!host.modelHubPath.endsWith(".tsx")) return;
+		const changes = [
+			['placeholder: "Search models…"', 'placeholder: "Search differently…"'],
+			['"  No recently used models yet"', '"  A different empty message"'],
+			['"+ New role…"', '"+ Create role…"'],
+		] as const;
+		for (const [index, { source, path }] of modelHubModules.entries()) {
+			const [before, after] = changes[index]!;
+			strictEqual(source.includes(before), true, path);
+			const changed = source.replace(before, after);
+			deepStrictEqual(translateModelHubSource(changed, dictionary), {
+				source: changed, translated: 0, supported: false,
+			}, path);
+		}
+	});
+
+	test("quotes hostile dictionary strings safely in every current module", () => {
+		const hostile = Object.fromEntries(MODEL_HUB_TEXT_KEYS.map(key => [key,
+			`'\";globalThis.__modelInjected=true;// $& $\` $' \\ ${key}`,
+		]));
+		for (const { source, loader, path } of modelHubModules) {
+			const translated = translateModelHubSource(source, hostile);
+			strictEqual(translated.supported, true, path);
+			new Bun.Transpiler({ loader, target: "bun" }).transformSync(translated.source);
+		}
 	});
 
 	test("skips an unknown module shape without changing its source", () => {

@@ -7,7 +7,7 @@ import type { MenuModule } from "../runtime/menu-catalog";
 import { parseDictionaryText } from "./dictionary-validation";
 
 interface InstalledMenuApi {
-	MENU_MODULES: readonly MenuModule[];
+	getMenuModules(version: string): readonly MenuModule[];
 }
 
 interface InstalledSourceApi {
@@ -31,8 +31,9 @@ const absent: string[] = [];
 const paths: string[] = [];
 const identities = new Set<string>();
 const transpiler = new Bun.Transpiler({ loader: "ts", target: "bun" });
+const jsxTranspiler = new Bun.Transpiler({ loader: "tsx", target: "bun" });
 const syntaxFailures: { module: string; error: string }[] = [];
-for (const module of catalogue.MENU_MODULES) {
+for (const module of catalogue.getMenuModules(launch.host.version)) {
 	const identity = `${module.root}:${module.path}`;
 	strictEqual(identities.has(identity), false, `Multiple catalogue owners for ${identity}`);
 	identities.add(identity);
@@ -46,7 +47,7 @@ for (const module of catalogue.MENU_MODULES) {
 	const result = translator.translateMenuSource(source, module, dictionary);
 	if (result.supported) {
 		supported.push(identity);
-		try { transpiler.transformSync(result.source); }
+		try { (module.path.endsWith(".tsx") ? jsxTranspiler : transpiler).transformSync(result.source); }
 		catch (error) { syntaxFailures.push({ module: identity, error: error instanceof AggregateError ? error.errors.map(String).join("\n") : String(error) }); }
 	}
 	else {
@@ -62,8 +63,11 @@ for (const module of catalogue.MENU_MODULES) {
 }
 deepStrictEqual(syntaxFailures, [], "Generated interface modules must compile before any host module is imported");
 if (process.env.MENU_CATALOG_REQUIRE_ALL === "1") {
-	// OMP 19 removed /seance. Keep its adapter and strict presence check for the 18.x host.
-	const expectedAbsent = launch.host.version.startsWith("19.") ? ["agent:src/slash-commands/seance.ts"] : ["tui:src/native/ask-card.ts"];
+	// Current inventories contain only the selected UI generation; legacy optional files remain versioned.
+	const expectedAbsent: string[] = [];
+	if (Bun.semver.satisfies(launch.host.version, "<19.2.0")) {
+		expectedAbsent.push(launch.host.version.startsWith("19.") ? "agent:src/slash-commands/seance.ts" : "tui:src/native/ask-card.ts");
+	}
 	if (Bun.semver.satisfies(launch.host.version, "<19.1.0")) expectedAbsent.push("tui:src/tools/shell-steps.ts");
 	deepStrictEqual([...absent].sort(), expectedAbsent.sort(), "Unexpected catalogued module inventory for this host");
 	deepStrictEqual(unsupported, [], `The current adaptation target must accept every exact menu source shape: ${JSON.stringify(sourceFailures)}`);

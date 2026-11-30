@@ -1,5 +1,5 @@
 import { deepStrictEqual, strictEqual } from "node:assert";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { beforeAll, describe, test } from "bun:test";
@@ -241,7 +241,9 @@ async function loadHostAutocomplete(): Promise<{
 	// Resolve the actual selected host registry and TUI class instead of local copies.
 	const [registry, autocomplete] = await Promise.all([
 		import(pathToFileURL(host.slashCommandsPath).href),
-		import(hostModule("@oh-my-pi/pi-tui/autocomplete")),
+		import(hostModule(Bun.semver.satisfies(host.version, ">=19.2.0")
+			? "@oh-my-pi/pi-coding-agent/autocomplete/autocomplete"
+			: "@oh-my-pi/pi-tui/autocomplete")),
 	]);
 	return {
 		registry: registry as HostSlashRegistry,
@@ -289,12 +291,16 @@ async function loadAutoresearchCommand(): Promise<SlashCommand> {
 
 // The public host loader parses bundled Markdown into FileSlashCommand records; it does not execute handlers.
 async function loadFixedHostCommands(): Promise<SlashCommand[]> {
+	// New hosts split the lightweight descriptor from its lazy annotation runtime.
+	const annotateModule = existsSync(join(host.packageDir, "src/extensibility/custom-commands/bundled/annotate/command.ts"))
+		? "@oh-my-pi/pi-coding-agent/extensibility/custom-commands/bundled/annotate/command"
+		: "@oh-my-pi/pi-coding-agent/extensibility/custom-commands/bundled/annotate";
 	const [slashLoader, customModules, autoresearchCommand] = await Promise.all([
 		import(hostModule("@oh-my-pi/pi-coding-agent/extensibility/slash-commands")),
 		Promise.all([
 			import(hostModule("@oh-my-pi/pi-coding-agent/extensibility/custom-commands/bundled/ci-green")),
 			import(hostModule("@oh-my-pi/pi-coding-agent/extensibility/custom-commands/bundled/review")),
-			import(hostModule("@oh-my-pi/pi-coding-agent/extensibility/custom-commands/bundled/annotate")),
+			import(hostModule(annotateModule)),
 		]),
 		loadAutoresearchCommand(),
 	]);
@@ -421,6 +427,42 @@ describe("builtin slash description translation", () => {
 		const translated = resultOrThrow(await wrapped.getSuggestions([input], 0, input.length), "wrapped /goal s");
 		assertSameSelection(base, translated);
 		strictEqual(rowOrThrow(translated, "set ", "/goal set argument").description, dictionary["Set or replace the goal"]);
+	});
+
+	test("keeps current mode and learned-skill completions canonical", async () => {
+		const { registry, autocomplete } = await loadHostAutocomplete();
+		const provider = new autocomplete.CombinedAutocompleteProvider([...registry.BUILTIN_SLASH_COMMANDS], repoDir);
+		const wrapped = wrapProvider(provider, registry.BUILTIN_SLASH_COMMAND_DEFS);
+		for (const name of ["fast", "ultrafast", "computer", "branch", "reload-plugins", "skills"]) {
+			const definition = registry.BUILTIN_SLASH_COMMAND_DEFS.find(command => command.name === name);
+			if (!definition) {
+				strictEqual(Bun.semver.satisfies(host.version, ">=19.3.0"), false, `Current host must expose /${name}`);
+				continue;
+			}
+			const source = definition.description;
+			if (typeof source !== "string") throw new Error(`Missing /${name} canonical description`);
+			const input = `/${name}`;
+			const base = resultOrThrow(await provider.getSuggestions([input], 0, input.length), input);
+			const translated = resultOrThrow(await wrapped.getSuggestions([input], 0, input.length), `translated ${input}`);
+			assertSameSelection(base, translated);
+			strictEqual(rowOrThrow(translated, name, input).description, dictionary[source]);
+			strictEqual(definition.description, source, "canonical English metadata must not be rewritten");
+		}
+		const skills = registry.BUILTIN_SLASH_COMMAND_DEFS.find(command => command.name === "skills");
+		for (const name of ["learned", "forget"]) {
+			const definition = skills?.subcommands?.find(command => command.name === name);
+			if (!definition) {
+				strictEqual(Bun.semver.satisfies(host.version, ">=19.3.0"), false, `Current host must expose /skills ${name}`);
+				continue;
+			}
+			const input = `/skills ${name}`;
+			const base = resultOrThrow(await provider.getSuggestions([input], 0, input.length), input);
+			const translated = resultOrThrow(await wrapped.getSuggestions([input], 0, input.length), `translated ${input}`);
+			assertSameSelection(base, translated);
+			const row = rowOrThrow(translated, `${name} `, input);
+			strictEqual(row.description, dictionary[definition.description ?? ""]);
+			deepStrictEqual(wrapped.applyCompletion([input], 0, input.length, row, translated.prefix).lines, [`/skills ${name} `]);
+		}
 	});
 
 	test("real host fixed commands translate their parsed and registered descriptions", async () => {

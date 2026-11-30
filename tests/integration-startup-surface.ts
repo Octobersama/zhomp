@@ -41,10 +41,10 @@ const vterm = await import(pathToFileURL(Bun.resolveSync("@oh-my-pi/pi-utils/vte
 	TerminalQueryResponder?: new () => { feed(chunk: string): string };
 	default: { Terminal: new (options: { cols: number; rows: number; scrollback: number; disableStdin: boolean }) => VirtualTerminal };
 };
-const catalog = await import(pathToFileURL(join(installDir, "menu-startup.ts")).href) as { STARTUP_MENU_MODULES: readonly MenuModule[] };
+const catalog = await import(pathToFileURL(join(installDir, "menu-catalog.ts")).href) as { getMenuModules(version: string): readonly MenuModule[] };
 const translator = await import(pathToFileURL(join(installDir, "menu-ui.ts")).href) as { translateMenuSource(source: string, module: MenuModule, dictionary: Readonly<Record<string, string>>): { supported: boolean } };
 const dictionary = JSON.parse(readFileSync(launch.dictPath, "utf8")) as Record<string, string>;
-const startupModule = catalog.STARTUP_MENU_MODULES.find(module => module.path === "src/modes/interactive-mode.ts");
+const startupModule = catalog.getMenuModules(launch.host.version).find(module => module.path === "src/modes/interactive-mode.ts");
 assert.ok(startupModule, "startup title catalog entry is required");
 const interactiveModePath = join(launch.host.packageDir, startupModule.path);
 const sourceSupported = translator.translateMenuSource(readFileSync(interactiveModePath, "utf8"), startupModule, dictionary).supported;

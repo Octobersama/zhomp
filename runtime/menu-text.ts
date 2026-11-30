@@ -11,6 +11,7 @@ import { SETUP_MENU_TEXT_KEYS } from "./menu-setup";
 import { STARTUP_MENU_TEXT_KEYS } from "./menu-startup";
 import { WELCOME_MENU_TEXT_KEYS } from "./menu-welcome";
 import { PROCESS_MENU_TEXT_KEYS } from "./menu-process";
+import { CURRENT_MENU_TEXT_KEYS } from "./menu-current";
 
 const BASE_MENU_TEXT_KEYS: readonly string[] = [
 	"Rename Session",
@@ -431,4 +432,5 @@ export const MENU_TEXT_KEYS: readonly string[] = [...new Set([
 	...STARTUP_MENU_TEXT_KEYS,
 	...WELCOME_MENU_TEXT_KEYS,
 	...PROCESS_MENU_TEXT_KEYS,
+	...CURRENT_MENU_TEXT_KEYS,
 ])];

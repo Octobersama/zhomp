@@ -271,3 +271,146 @@ export const GIT_MENU_TEXT_KEYS: readonly string[] = [
 	"Before", "After", "The working tree is clean.", "Pick a file on the right to see its changes.",
 	"Did not exist", "Deleted", "Generating message…", "Generate message", "Stage all & commit", "Amend", "Amend the previous commit",
 ];
+
+function currentGitLiterals(keys: readonly string[]): GitMenuPatch[] {
+	return keys.map(key => patch(JSON.stringify(key), menuText(key)));
+}
+
+function currentGitAttribute(name: string, text: string, count = 1): GitMenuPatch {
+	return patch(`${name}=${JSON.stringify(text)}`, `${name}={${menuText(text)}}`, count);
+}
+
+const CURRENT_GIT_HELP_KEYS = [
+	"Move", "View", "Move the selection", "Fold or unfold a folder or section", "Open the file in the diff",
+	"Switch between the diff and the changes", "Next or previous file", "Next or previous change", "First or last row",
+	"Stage or unstage the row", "Stage or unstage (the hunk or selected lines in the diff)", "Select lines in the diff",
+	"Discard the hunk or selected lines (press twice)", "Discard the file or folder (press twice)", "Cycle the diff view",
+	"File, split, inline or hunk view", "Wrap long lines", "Ignore whitespace, then formatting", "Paths or folder tree",
+	"Write the commit message (empty: generate one)", "Leave the field", "Quit", "Keyboard shortcuts", "Keys", "Action", "Close  esc",
+	"Stage", "Commit", "Refresh", "Close", "close",
+] as const;
+
+export const CURRENT_GIT_MENU_TEXT_KEYS: readonly string[] = [
+	...GIT_MENU_TEXT_KEYS, ...CURRENT_GIT_HELP_KEYS,
+	"Nothing to commit", "Generating the commit message…", "Write a summary line first",
+	"Filtering changes: {prompt}", 'No changes matched "{prompt}"', "{count} of {total} hunks", "{count} whole file(s)",
+	"Staged {parts} ({matched}/{total} files matched)", "Generated message needs review: {error}",
+	"Staged all changes and generated commit message", "Generated commit message",
+	"[Image: {path} [{mime}] {width}x{height}]",
+];
+
+export const CURRENT_GIT_MENU_MODULES: readonly MenuModule[] = [
+	{
+		root: "agent", path: "src/ui/apps/git/app.tsx", patches: [
+			...["File", "Split", "Inline", "Hunks"].map(key => patch(`label: ${JSON.stringify(key)}`, `label: ${menuText(key)}`)),
+			...currentGitLiterals(["Staged", "Untracked", "Unstaged", "Binary or media file", "Did not exist", "Deleted", "The working tree is clean.", "Pick a file on the right to see its changes."]),
+			...[['Previous change', 'alt+up'], ['Next change', 'alt+down'], ['Ignore whitespace', 'b'], ['Ignoring whitespace; also ignore formatting', 'b'], ['Ignoring formatting and imports; show all', 'b'], ['Wrap lines', 'w'], ['Keyboard shortcuts', '?'], ['Close', 'q']].map(([text, key]) =>
+				patch('`' + text + ' (${formatTooltipKey(' + JSON.stringify(key) + ')})`', menuText(`${text} ({key})`, `{ key: formatTooltipKey(${JSON.stringify(key)}) }`))),
+			patch('label={`${verb} file`} title={`${verb} ${file.path}`}', 'label={__zhompMenuText(file.area === "unstaged" ? "Stage file" : "Unstage file")} title={__zhompMenuText("{action} {path}", { action: __zhompMenuText(verb), path: file.path })}'),
+			patch('t: "none"', `t: ${menuText("none")}`),
+			patch('`text${size(asset.byteLength)}`', menuText("text{size}", "{ size: size(asset.byteLength) }")),
+			patch('`image ${asset.image.widthPx}×${asset.image.heightPx}${size(asset.image.byteLength)}`', menuText("image {width}×{height}{size}", "{ width: asset.image.widthPx, height: asset.image.heightPx, size: size(asset.image.byteLength) }")),
+			patch('`binary${size(asset.byteLength)}`', menuText("binary{size}", "{ size: size(asset.byteLength) }")),
+			patch('`too large to diff${size(asset.byteLength)}`', menuText("too large to diff{size}", "{ size: size(asset.byteLength) }")),
+			patch('`LFS object ${asset.oid.slice(0, 12)} not fetched${size(asset.byteLength)}`', menuText("LFS object {oid} not fetched{size}", "{ oid: asset.oid.slice(0, 12), size: size(asset.byteLength) }")),
+			patch('side === "before" ? "Before" : "After"', `side === "before" ? ${menuText("Before")} : ${menuText("After")}`),
+			patch('k: "before"', `k: ${menuText("Before")}`), patch('k: "after"', `k: ${menuText("After")}`),
+			patch('`Loading ${file?.path ?? "diff"}…`', menuText("Loading {file}…", '{ file: file?.path ?? "diff" }')),
+		],
+	},
+	{
+		root: "agent", path: "src/ui/styles/apps/git/app.ts", patches: [
+			...currentGitLiterals(["no file selected", "Media", "Binary"]),
+			...["Stage File", "Unstage File", "Staged", "Untracked", "Unstaged"].map(key => patch(JSON.stringify(` ${key} `), `" " + ${menuText(key)} + " "`)),
+			patch('` · ${key("s", "u")} stage · ${key("x", "delete")} discard`', '` · ${key("s", "u")} ${__zhompMenuText("stage")} · ${key("x", "delete")} ${__zhompMenuText("discard")}`'),
+			patch('` · ${key("space")} stage · ${key("delete")} discard`', '` · ${key("space")} ${__zhompMenuText("stage")} · ${key("delete")} ${__zhompMenuText("discard")}`'),
+			patch('` · ${key("c")} commit`', '` · ${key("c")} ${__zhompMenuText("commit")}`'),
+			patch('` · ${key("shift+up", "shift+down")} select`', '` · ${key("shift+up", "shift+down")} ${__zhompMenuText("select")}`'),
+			patch('`${key("alt+down", "alt+up")} hunk · ${key("]", "[")} file${select}${edit} · ${key("v")} view${commit} · ${key("?")} keys · ${key("q")} quit`', '`${key("alt+down", "alt+up")} ${__zhompMenuText("hunk")} · ${key("]", "[")} ${__zhompMenuText("file")}${select}${edit} · ${key("v")} ${__zhompMenuText("view")}${commit} · ${key("?")} ${__zhompMenuText("keys")} · ${key("q")} ${__zhompMenuText("quit")}`'),
+			patch('`${key("up", "down")} move · ${key("left", "right")} fold${edit} · ${key("enter")} open · ${key("alt+down", "alt+up")} hunk${commit} · ${key("t")} tree · ${key("?")} keys · ${key("q")} quit`', '`${key("up", "down")} ${__zhompMenuText("move")} · ${key("left", "right")} ${__zhompMenuText("fold")}${edit} · ${key("enter")} ${__zhompMenuText("open")} · ${key("alt+down", "alt+up")} ${__zhompMenuText("hunk")}${commit} · ${key("t")} ${__zhompMenuText("tree")} · ${key("?")} ${__zhompMenuText("keys")} · ${key("q")} ${__zhompMenuText("quit")}`'),
+		],
+	},
+	{
+		root: "agent", path: "src/ui/apps/git/sidebar.tsx", patches: [
+			...currentGitLiterals(["Path", "Tree", "Show", "Hide", "Unstaged", "Staged", "Nothing to stage", "Nothing staged yet", "Nothing to commit", "Generating the commit message…", "Write a summary line first", "Generating message…", "Generate message", "Commit", "Stage all & commit", "Commit the staged changes", "Stage everything, then commit", "No commits yet", "authored", "parent", "parents", "Loading changed files…"]),
+			...[["label", "Stage all"], ["label", "Unstage all"], ["title", "Stage every change (space on the head)"], ["title", "Unstage every change (space on the head)"], ["title", "Stage by description…"], ["aria", "Stage by description"], ["title", "Amend the previous commit"], ["text", "Amend"]].map(([attr, key]) => currentGitAttribute(attr, key)),
+			...["What should we stage?", "Summary", "Description"].map(key => currentGitAttribute("placeholder", key, 2)),
+			patch('`from ${file.origPath}`', menuText("from {path}", "{ path: file.origPath }")),
+			patch('plural(head.files.length, "file")', menuText("{count} file(s)", "{ count: head.files.length }")),
+			patch('plural(model.state.unstaged.length + model.state.staged.length, "change")', menuText("{count} change(s)", "{ count: model.state.unstaged.length + model.state.staged.length }")),
+			patch('function plural(count: number, noun: string): string {\n\treturn `${count} ${noun}${count === 1 ? "" : "s"}`;\n}', ""),
+			patch('<text spans={[{ s: "muted", t: "on" }]} />,', ""),
+			patch('t: model.state.branch', `t: ${menuText("on {branch}", "{ branch: model.state.branch }")}`),
+		],
+	},
+	{
+		root: "agent", path: "src/ui/apps/git/sidebar-model.ts", patches: [
+			patch('const TOGGLE_PILL = 8;', 'const togglePillWidth = (label: string): number => 4 + Bun.stringWidth(__zhompMenuText(label));'),
+			patch('const total = TOGGLE_PILL * 2 + 1;', 'const pathWidth = togglePillWidth("Path");\n\t\tconst treeWidth = togglePillWidth("Tree");\n\t\tconst total = pathWidth + treeWidth + 1;'),
+			patch('left + TOGGLE_PILL', 'left + pathWidth', 2),
+			patch('const pillWidth = (label: string): number => label.length + 2;', 'const pillWidth = (label: string): number => Bun.stringWidth(label) + 2;'),
+			patch('`${folded ? "▸" : "▾"} ${area === "unstaged" ? "Unstaged" : "Staged"} Files (${count})`', '`${folded ? "▸" : "▾"} ${__zhompMenuText(area === "unstaged" ? "Unstaged Files ({count})" : "Staged Files ({count})", { count })}`'),
+			...["Stage All", "Unstage All"].map(key => patch(JSON.stringify(` ${key} `), `" " + ${menuText(key)} + " "`)),
+			patch('hits.push({ from: col, to: col + text.length, target: control(kind) });\n\t\t\tcol += text.length;', 'const cells = Bun.stringWidth(text);\n\t\t\thits.push({ from: col, to: col + cells, target: control(kind) });\n\t\t\tcol += cells;'),
+			...["no unstaged files", "no staged files"].map(key => patch(JSON.stringify(`   ${key}`), `"   " + ${menuText(key)}`)),
+			patch('" No commits yet"', `" " + ${menuText("No commits yet")}`),
+			...["Generating commit message", "Commit staged changes", "Stage all & commit"].map(key => patch(JSON.stringify(`-○- ${key}`), `"-○- " + ${menuText(key)}`)),
+		],
+	},
+	{
+		root: "agent", path: "src/ui/styles/apps/git/sidebar.ts", patches: [
+			patch('`${row.folded ? "▸" : "▾"} ${row.area === "unstaged" ? "Unstaged" : "Staged"} Files (${row.count})`', '`${row.folded ? "▸" : "▾"} ${__zhompMenuText(row.area === "unstaged" ? "Unstaged Files ({count})" : "Staged Files ({count})", { count: row.count })}`'),
+			...["Stage All", "Unstage All"].map(key => patch(JSON.stringify(` ${key} `), `" " + ${menuText(key)} + " "`)),
+			patch('`${row.total} file change${row.total === 1 ? "" : "s"} on `', menuText("{count} file change(s)", "{ count: row.total }")),
+			patch('` ${row.branch} `', '` ${__zhompMenuText("on {branch}", { branch: row.branch })} `'),
+			patch('` ${nerd(theme) ? "\\ueb84" : "☰"} Path `', '` ${nerd(theme) ? "\\ueb84" : "☰"} ${__zhompMenuText("Path")} `'),
+			patch('` ${nerd(theme) ? "\\ueb86" : "└"} Tree `', '` ${nerd(theme) ? "\\ueb86" : "└"} ${__zhompMenuText("Tree")} `'),
+			...currentGitLiterals(["What should we stage?", "Commit summary", "Description", "parent:"]),
+			patch('` ${row.on ? theme.fg("accent", "▣") : theme.fg("muted", "☐")} Amend previous commit`', '` ${row.on ? theme.fg("accent", "▣") : theme.fg("muted", "☐")} ${__zhompMenuText("Amend previous commit")}`'),
+			patch('` authored ${row.when}`', '" " + ' + menuText("authored {date}", "{ date: row.when }")),
+			patch('` Working tree clean — showing committed ${row.sha}`', '" " + ' + menuText("Working tree clean — showing committed {sha}", "{ sha: row.sha }")),
+			patch('`${row.count} file${row.count === 1 ? "" : "s"}`', menuText("{count} file(s)", "{ count: row.count }")),
+			patch('`in ${row.sha}`', menuText("in {sha}", "{ sha: row.sha }")),
+		],
+	},
+	{
+		root: "agent", path: "src/ui/styles/apps/git/diff-pane.ts", patches: [
+			...currentGitLiterals(["Text", "Binary", "Too large", "LFS missing", "No file", "Text object", "Binary object", "Size unavailable", "Object too large to preview", "Exceeds preview limit", "Git LFS object unavailable", "Streaming file…", "Loading diff…", "Before", "After"]),
+			...["Stage Hunk", "Unstage Hunk", "Discard Hunk"].map(key => patch(JSON.stringify(` ${key} `), `" " + ${menuText(key)} + " "`)),
+			patch('`[Image: ${filePath} [${image.mimeType}] ${image.widthPx}x${image.heightPx}]`', menuText("[Image: {path} [{mime}] {width}x{height}]", "{ path: filePath, mime: image.mimeType, width: image.widthPx, height: image.heightPx }")),
+		],
+	},
+	{ root: "agent", path: "src/ui/apps/git/diff-pane-model.ts", patches: currentGitLiterals(["No changes"]) },
+	{
+		root: "agent", path: "src/ui/apps/git/app-model.ts", patches: [
+			...currentGitLiterals(["No commits yet", "No changes", "Staged all changes", "Unstaged all changes", "Amended commit", "Created commit", "Generating commit message…", "Staged hunk", "Unstaged hunk", "Discarded hunk", "Selection contains no changes", "Staged selection", "Unstaged selection", "Discarded selection", "Showing all changes", "Ignoring whitespace-only line changes", "Ignoring formatting and import-only changes", "Staged all changes and generated commit message", "Generated commit message"]),
+			patch('`Discard changes to ${action.selection.label}? Press ${keyHint("delete")} again to confirm`', menuText("Discard changes to {path}? Press {key} again to confirm", '{ path: action.selection.label, key: keyHint("delete") }')),
+			...["Discarded", "Staged", "Unstaged"].map(verb => patch('`' + verb + ' ${action.selection.label}`', menuText(`${verb} {path}`, "{ path: action.selection.label }"))),
+			patch('`Discard hunk? Press ${keyHint("x")} (or click) again to confirm`', menuText("Discard hunk? Press {key} (or click) again to confirm", '{ key: keyHint("x") }')),
+			patch('`Discard selected lines? Press ${keyHint("x")} again to confirm`', menuText("Discard selected lines? Press {key} again to confirm", '{ key: keyHint("x") }')),
+			patch('`Filtering changes: ${prompt}`', menuText("Filtering changes: {prompt}", "{ prompt }")),
+			patch('`No changes matched "${prompt}"`', menuText('No changes matched "{prompt}"', "{ prompt }")),
+			patch('`${outcome.stagedHunks} of ${outcome.totalHunks} hunks`', menuText("{count} of {total} hunks", "{ count: outcome.stagedHunks, total: outcome.totalHunks }")),
+			patch('`${outcome.wholeFiles} whole file${outcome.wholeFiles === 1 ? "" : "s"}`', menuText("{count} whole file(s)", "{ count: outcome.wholeFiles }")),
+			patch('`Staged ${parts.join(" + ")} (${outcome.matchedFiles}/${outcome.totalFiles} files matched)`', menuText("Staged {parts} ({matched}/{total} files matched)", '{ parts: parts.join(" + "), matched: outcome.matchedFiles, total: outcome.totalFiles }')),
+			patch('`Generated message needs review: ${generated.validationError}`', menuText("Generated message needs review: {error}", "{ error: generated.validationError }")),
+		],
+	},
+	{
+		root: "agent", path: "src/ui/apps/git/help.tsx", patches: [
+			patch('head: "Keyboard shortcuts"', `head: ${menuText("Keyboard shortcuts")}`),
+			patch('head={group.title}', 'head={__zhompMenuText(group.title)}'),
+			patch('does: row.label', 'does: __zhompMenuText(row.label)'),
+			patch('head: "Keys"', `head: ${menuText("Keys")}`), patch('head: "Action"', `head: ${menuText("Action")}`),
+			currentGitAttribute("label", "Close"), currentGitAttribute("title", "Close  esc"),
+		],
+	},
+	{
+		root: "agent", path: "src/ui/styles/apps/git/help.ts", patches: [
+			patch('head: group.title', 'head: __zhompMenuText(group.title)'),
+			patch('does: row.label', 'does: __zhompMenuText(row.label)'),
+			patch('"Keyboard shortcuts"', menuText("Keyboard shortcuts")),
+			patch('`${keyLabel(theme, "escape")} close`', '`${keyLabel(theme, "escape")} ${__zhompMenuText("close")}`'),
+		],
+	},
+];

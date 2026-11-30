@@ -72,7 +72,13 @@ async function preload(configPath: string, cwd: string): Promise<void> {
 			if (noExtensions !== undefined && typeof noExtensions !== "boolean") {
 				throw new Error("The OMP argument parser returned an invalid extension flag.");
 			}
-			if (!noExtensions) {
+			const noTools = "noTools" in parsed ? parsed.noTools : undefined;
+			if (noTools !== undefined && typeof noTools !== "boolean") {
+				throw new Error("The OMP argument parser returned an invalid tools flag.");
+			}
+			// Since 19.2, --no-tools forbids extensions rather than only removing built-in tools.
+			const toolsDisableExtensions = noTools === true && Bun.semver.satisfies(config.host.version, ">=19.2.0");
+			if (!noExtensions && !toolsDisableExtensions) {
 				// Register display transforms before the host CLI imports their consumers.
 				await registerDisplayTransforms(config, configPath);
 				// Insert before the user's `--` boundary; the host still applies its normal routing.

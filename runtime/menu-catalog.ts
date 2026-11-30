@@ -11,6 +11,7 @@ import { SETUP_MENU_MODULES } from "./menu-setup";
 import { STARTUP_MENU_MODULES } from "./menu-startup";
 import { WELCOME_MENU_MODULES } from "./menu-welcome";
 import { PROCESS_MENU_MODULES } from "./menu-process";
+import { CURRENT_MENU_MODULES } from "./menu-current";
 
 export interface MenuPatch {
 	before: string;
@@ -649,5 +650,10 @@ export const MENU_MODULES: readonly MenuModule[] = [
 		]
 	},
 ];
+
+/** Select the application UI layout belonging to the validated host version. */
+export function getMenuModules(version: string): readonly MenuModule[] {
+	return Bun.semver.satisfies(version, ">=19.2.0") ? CURRENT_MENU_MODULES : MENU_MODULES;
+}
 
 export { MENU_TEXT_KEYS } from "./menu-text";

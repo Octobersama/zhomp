@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { dirname, isAbsolute, resolve } from "node:path";
+import { dirname, extname, isAbsolute, resolve } from "node:path";
 import type { Dictionary } from "../extensions/zhomp";
 import { reportDiagnostic } from "./diagnostics";
 import { MODEL_HUB_TEXT_KEYS } from "./model-text";
@@ -36,7 +36,22 @@ const DESCRIBED_COMPACTION_MARKERS = [
 	"keys(\"compaction limit\", \"k\")",
 ];
 
-type ModelHubShape = "legacy" | "described" | "described-presets" | "described-compaction-presets";
+const JSX_MARKERS = [
+	'export function ModelHub(props: ModelHubProps): JSXNode {',
+	'function hubProps(hub: ModelHubState): TspPickerProps {',
+	'const term: ModelHubTerm = { role: "omp.model-hub", hub };',
+] as const;
+const JSX_STATE_MARKERS = [
+	'export class ModelHubState {',
+	'export const COMPACTION_INPUT_HINT = "400k base · f400k fixed · 80% · empty resets";',
+	'const RECENT_LIMIT = 15;',
+] as const;
+const JSX_STYLE_MARKERS = [
+	'export function footerHint(theme: Theme, hub: ModelHubState): string {',
+	'function paintHub(node: UiNode, cx: PaintContext) {',
+	'defineRolePainter("picker", "omp.model-hub", paintHub);',
+] as const;
+type ModelHubShape = "legacy" | "described" | "described-presets" | "described-compaction-presets" | "jsx" | "jsx-state" | "jsx-style";
 
 interface ExactPatch {
 	before: string;
@@ -80,6 +95,9 @@ function applyPatches(source: string, patches: readonly ExactPatch[]): string | 
 
 function isSupportedShape(source: string): ModelHubShape | undefined {
 	if (source.includes("__zhompModelHub")) return undefined;
+	if (JSX_MARKERS.every(marker => countOccurrences(source, marker) === 1)) return "jsx";
+	if (JSX_STATE_MARKERS.every(marker => countOccurrences(source, marker) === 1)) return "jsx-state";
+	if (JSX_STYLE_MARKERS.every(marker => countOccurrences(source, marker) === 1)) return "jsx-style";
 	const described = countOccurrences(source, "#footerHints(): (NativeHint | undefined)[] {") === 1;
 	if (described) {
 		if (countOccurrences(source, LEGACY_1832_OAUTH_MARKER) !== 0 || countOccurrences(source, PROVIDER_ANSI_OAUTH_MARKER) !== 1) return undefined;
@@ -1096,7 +1114,204 @@ const DESCRIBED_PRESET_UI_PATCHES: readonly ExactPatch[] = [
 	},
 ];
 
-function patchesFor(shape: ModelHubShape, source: string): ExactPatch[] {
+const JSX_PATCHES: readonly ExactPatch[] = [
+	{ before: "\"Model\"", after: "__zhompModelHubText(\"Model\")", count: 1 },
+	{ before: "\"Thinking\"", after: "__zhompModelHubText(\"Thinking\")", count: 4 },
+	{ before: "\"Roles\"", after: "__zhompModelHubText(\"Roles\")", count: 1 },
+	{ before: "\"All models\"", after: "__zhompModelHubText(\"All models\")", count: 2 },
+	{ before: "\"Recent\"", after: "__zhompModelHubText(\"Recent\")", count: 1 },
+	{ before: "\"Not signed in\"", after: "__zhompModelHubText(\"Not signed in\")", count: 1 },
+	{ before: "\"Sign in with /login\"", after: "__zhompModelHubText(\"Sign in with /login\")", count: 1 },
+	{ before: "\"Add an API key in config to sign in\"", after: "__zhompModelHubText(\"Add an API key in config to sign in\")", count: 1 },
+	{ before: "\"Providers\"", after: "__zhompModelHubText(\"Providers\")", count: 1 },
+	{ before: "\"Accept compaction point\"", after: "__zhompModelHubText(\"Accept compaction point\")", count: 1 },
+	{ before: "\"Set compaction point\"", after: "__zhompModelHubText(\"Set compaction point\")", count: 1 },
+	{ before: "\"Save preset\"", after: "__zhompModelHubText(\"Save preset\")", count: 2 },
+	{ before: "\"Create role\"", after: "__zhompModelHubText(\"Create role\")", count: 1 },
+	{ before: "\"Apply\"", after: "__zhompModelHubText(\"Apply\")", count: 1 },
+	{ before: "\"Save to scope\"", after: "__zhompModelHubText(\"Save to scope\")", count: 1 },
+	{ before: "\"Assign / clear\"", after: "__zhompModelHubText(\"Assign / clear\")", count: 1 },
+	{ before: "\"Keep\"", after: "__zhompModelHubText(\"Keep\")", count: 1 },
+	{ before: "\"Cancel\"", after: "__zhompModelHubText(\"Cancel\")", count: 2 },
+	{ before: "\"Refresh provider\"", after: "__zhompModelHubText(\"Refresh provider\")", count: 1 },
+	{ before: "\"Manage access\"", after: "__zhompModelHubText(\"Manage access\")", count: 1 },
+	{ before: "\"Pick fallback\"", after: "__zhompModelHubText(\"Pick fallback\")", count: 1 },
+	{ before: "\"Pick protected model\"", after: "__zhompModelHubText(\"Pick protected model\")", count: 1 },
+	{ before: "\"Assign\"", after: "__zhompModelHubText(\"Assign\")", count: 1 },
+	{ before: "\"Compaction limit\"", after: "__zhompModelHubText(\"Compaction limit\")", count: 1 },
+	{ before: "\"Pick model\"", after: "__zhompModelHubText(\"Pick model\")", count: 1 },
+	{ before: "\"Add fallback\"", after: "__zhompModelHubText(\"Add fallback\")", count: 2 },
+	{ before: "\"Clear\"", after: "__zhompModelHubText(\"Clear\")", count: 1 },
+	{ before: "\"Leave cycle\"", after: "__zhompModelHubText(\"Leave cycle\")", count: 1 },
+	{ before: "\"Add to cycle\"", after: "__zhompModelHubText(\"Add to cycle\")", count: 1 },
+	{ before: "text=\"New role\"", after: "text={__zhompModelHubText(\"New role\")}", count: 1 },
+	{ before: "action(\"new\", \"New role\", \"n\")", after: "action(\"new\", __zhompModelHubText(\"New role\"), \"n\")", count: 1 },
+	{ before: "action(\"pick\", \"New role\", \"enter\", true)", after: "action(\"pick\", __zhompModelHubText(\"New role\"), \"enter\", true)", count: 1 },
+	{ before: "\"Next preset\"", after: "__zhompModelHubText(\"Next preset\")", count: 1 },
+	{ before: "\"Replace\"", after: "__zhompModelHubText(\"Replace\")", count: 1 },
+	{ before: "\"Add another\"", after: "__zhompModelHubText(\"Add another\")", count: 1 },
+	{ before: "\"Remove\"", after: "__zhompModelHubText(\"Remove\")", count: 1 },
+	{ before: "\"Earlier\"", after: "__zhompModelHubText(\"Earlier\")", count: 1 },
+	{ before: "\"Later\"", after: "__zhompModelHubText(\"Later\")", count: 1 },
+	{ before: "\"Clear chain\"", after: "__zhompModelHubText(\"Clear chain\")", count: 1 },
+	{ before: "text=\"New fallback chain\"", after: "text={__zhompModelHubText(\"New fallback chain\")}", count: 1 },
+	{ before: "action(\"pick\", \"New fallback chain\", \"enter\", true)", after: "action(\"pick\", __zhompModelHubText(\"New fallback chain\"), \"enter\", true)", count: 1 },
+	{ before: "\"Log in\"", after: "__zhompModelHubText(\"Log in\")", count: 1 },
+	{ before: "\"Assign role\"", after: "__zhompModelHubText(\"Assign role\")", count: 1 },
+	{ before: "\"No model selected\"", after: "__zhompModelHubText(\"No model selected\")", count: 1 },
+	{ before: "\"Clear search\"", after: "__zhompModelHubText(\"Clear search\")", count: 1 },
+	{ before: "\" limit \"", after: "__zhompModelHubText(\" limit \")", count: 1 },
+	{ before: "\"Preset name \"", after: "__zhompModelHubText(\"Preset name \")", count: 1 },
+	{ before: "\"New role name \"", after: "__zhompModelHubText(\"New role name \")", count: 1 },
+	{ before: "\"Assign \"", after: "__zhompModelHubText(\"Assign \")", count: 1 },
+	{ before: "\" to\"", after: "__zhompModelHubText(\" to\")", count: 2 },
+	{ before: "\"Thinking for \"", after: "__zhompModelHubText(\"Thinking for \")", count: 1 },
+	{ before: "\"Save \"", after: "__zhompModelHubText(\"Save \")", count: 1 },
+	{ before: "\"New role…\"", after: "__zhompModelHubText(\"New role…\")", count: 1 },
+	{ before: "\"New fallback chain…\"", after: "__zhompModelHubText(\"New fallback chain…\")", count: 2 },
+	{ before: "\"fallback chain\"", after: "__zhompModelHubText(\"fallback chain\")", count: 1 },
+	{ before: "\"Kind roles\"", after: "__zhompModelHubText(\"Kind roles\")", count: 2 },
+	{ before: "\"Chat roles\"", after: "__zhompModelHubText(\"Chat roles\")", count: 1 },
+	{ before: "\"Model fallback chains\"", after: "__zhompModelHubText(\"Model fallback chains\")", count: 1 },
+	{ before: "\"Role\"", after: "__zhompModelHubText(\"Role\")", count: 1 },
+	{ before: "\"Source\"", after: "__zhompModelHubText(\"Source\")", count: 1 },
+	{ before: "\"auto-selected\"", after: "__zhompModelHubText(\"auto-selected\")", count: 1 },
+	{ before: "\"configured\"", after: "__zhompModelHubText(\"configured\")", count: 1 },
+	{ before: "\"Not assigned; no available model fits this role.\"", after: "__zhompModelHubText(\"Not assigned; no available model fits this role.\")", count: 1 },
+	{ before: "\"Name a custom role, then pick the model it runs on.\"", after: "__zhompModelHubText(\"Name a custom role, then pick the model it runs on.\")", count: 1 },
+	{ before: "\"Pick the model (or provider) a new retry fallback chain protects.\"", after: "__zhompModelHubText(\"Pick the model (or provider) a new retry fallback chain protects.\")", count: 1 },
+	{ before: "\"Applying model…\"", after: "__zhompModelHubText(\"Applying model…\")", count: 1 },
+	{ before: "\"New fallback chain — pick the model it protects\"", after: "__zhompModelHubText(\"New fallback chain — pick the model it protects\")", count: 1 },
+	{ before: "\"Assigning\"", after: "__zhompModelHubText(\"Assigning\")", count: 1 },
+	{ before: "\"Adding fallback for\"", after: "__zhompModelHubText(\"Adding fallback for\")", count: 1 },
+	{ before: "\"Replacing fallback of\"", after: "__zhompModelHubText(\"Replacing fallback of\")", count: 1 },
+	{ before: "\"Off for this account · \"", after: "__zhompModelHubText(\"Off for this account · \")", count: 1 },
+	{ before: "\"On · \"", after: "__zhompModelHubText(\"On · \")", count: 1 },
+	{ before: "\"Preset \"", after: "__zhompModelHubText(\"Preset \")", count: 1 },
+	{ before: "\"custom\"", after: "__zhompModelHubText(\"custom\")", count: 1 },
+	{ before: "\" · --models scope\"", after: "__zhompModelHubText(\" · --models scope\")", count: 1 },
+	{ before: "\" · Cleared roles fall back to auto-selection\"", after: "__zhompModelHubText(\" · Cleared roles fall back to auto-selection\")", count: 1 },
+	{ before: "\"--models scope\"", after: "__zhompModelHubText(\"--models scope\")", count: 1 },
+	{ before: "\"Cleared roles fall back to auto-selection\"", after: "__zhompModelHubText(\"Cleared roles fall back to auto-selection\")", count: 1 },
+	{ before: "\"Models\"", after: "__zhompModelHubText(\"Models\")", count: 1 },
+	{ before: "\"Search models…\"", after: "__zhompModelHubText(\"Search models…\")", count: 1 },
+	{ before: "\"All\"", after: "__zhompModelHubText(\"All\")", count: 1 },
+	{ before: "\"Chat\"", after: "__zhompModelHubText(\"Chat\")", count: 1 },
+	{ before: "\"Kinds\"", after: "__zhompModelHubText(\"Kinds\")", count: 1 },
+	{ before: "\"Matches\"", after: "__zhompModelHubText(\"Matches\")", count: 1 },
+	{ before: "\"No models available in this scope\"", after: "__zhompModelHubText(\"No models available in this scope\")", count: 1 },
+	{ before: "head=\"Fallback chain\"", after: "head={__zhompModelHubText(\"Fallback chain\")}", count: 1 },
+	{ before: "closeAction()", after: "closeAction(__zhompModelHubText(\"Close\"))", count: 5 },
+	{ before: "noun: rolesView ? \"roles\" : \"models\"", after: "noun: rolesView ? __zhompModelHubText(\"roles\") : __zhompModelHubText(\"models\")", count: 1 },
+	{ before: "`Set ${envVars.join(\" or \")} to sign in`", after: "__zhompModelHubText(\"Set {envVars} to sign in\", { envVars: envVars.join(__zhompModelHubText(\" or \")) })", count: 1 },
+	{ before: "`fallback ${row.chainIndex + 1}`", after: "`${__zhompModelHubText(\"fallback\")} ${row.chainIndex + 1}`", count: 1 },
+	{ before: "`cycle ${stop + 1}`", after: "__zhompModelHubText(\"cycle {count}\", { count: String(stop + 1) })", count: 1 },
+	{ before: "`Stop ${stop + 1} of the quick-switch cycle`", after: "__zhompModelHubText(\"Stop {count} of the quick-switch cycle\", { count: String(stop + 1) })", count: 1 },
+	{ before: "`${count} models in catalog`", after: "__zhompModelHubText(\"{count} models in catalog\", { count: String(count) })", count: 1 },
+	{ before: "`${entry.label} · refreshing model list…`", after: "`${entry.label} · ${__zhompModelHubText(\"refreshing model list…\")}`", count: 1 },
+	{ before: "`F6 manages access at ${manageUrl}`", after: "__zhompModelHubText(\"F6 manages access at {url}\", { url: manageUrl })", count: 1 },
+	{ before: "`No models from ${entry.label} yet`", after: "__zhompModelHubText(\"No models from {provider} yet\", { provider: entry.label })", count: 1 },
+	{ before: "strip.chips.every(chip => chip.label.startsWith(\"for \"))", after: "strip.chips.every(chip => (chip.action === \"fallbackModel\" || chip.action === \"fallbackProvider\") && chip.label === __zhompModelHubText(\"for {target}\", { target: chip.action === \"fallbackModel\" ? strip.item.selector : `${strip.item.model.provider}/*` }))", count: 1 },
+	{ before: "t: \"New fallback chain\"", after: "t: __zhompModelHubText(\"New fallback chain\")", count: 1 },
+];
+
+const JSX_STATE_PATCHES: readonly ExactPatch[] = [
+	{ before: "\"All\"", after: "__zhompModelHubText(\"All\")", count: 1 },
+	{ before: "\"400k base · f400k fixed · 80% · empty resets\"", after: "__zhompModelHubText(\"400k base · f400k fixed · 80% · empty resets\")", count: 1 },
+	{ before: "\"Roles\"", after: "__zhompModelHubText(\"Roles\")", count: 1 },
+	{ before: "\"All models\"", after: "__zhompModelHubText(\"All models\")", count: 1 },
+	{ before: "\"Add an API key for this provider in config.\"", after: "__zhompModelHubText(\"Add an API key for this provider in config.\")", count: 1 },
+	{ before: "\"less than a minute ago\"", after: "__zhompModelHubText(\"less than a minute ago\")", count: 1 },
+	{ before: "\"  No recently used models yet\"", after: "`  ${__zhompModelHubText(\"No recently used models yet\")}`", count: 1 },
+	{ before: "`  No matching models in ${entry.label}. Switch to All models to search every provider.`", after: "`  ${__zhompModelHubText(\"No matching models in {provider}. Switch to All models to search every provider.\", { provider: entry.label })}`", count: 1 },
+	{ before: "`  Using cached model list from ${age}. Live refresh is still pending.`", after: "`  ${__zhompModelHubText(\"Using cached model list from {age}. Live refresh is still pending.\", { age })}`", count: 1 },
+	{ before: "`  Discovery endpoint ${http[2]} returned 404. Point baseUrl at the host that serves /models (usually .../v1).`", after: "`  ${__zhompModelHubText(\"Discovery endpoint {url} returned 404. Point baseUrl at the host that serves /models (usually .../v1).\", { url: http[2] ?? \"\" })}`", count: 1 },
+	{ before: "`  Discovery failed: ${state.error}`", after: "`  ${__zhompModelHubText(\"Discovery failed: {error}\", { error: state.error })}`", count: 1 },
+	{ before: "`  Provider unavailable. Using cached model list from ${age}.`", after: "`  ${__zhompModelHubText(\"Provider unavailable. Using cached model list from {age}.\", { age })}`", count: 1 },
+	{ before: "\"  Using cached model list. Live refresh is still pending.\"", after: "`  ${__zhompModelHubText(\"Using cached model list. Live refresh is still pending.\")}`", count: 1 },
+	{ before: "\"  Provider unavailable.\"", after: "`  ${__zhompModelHubText(\"Provider unavailable.\")}`", count: 1 },
+	{ before: "\"  Provider requires authentication before models can be discovered.\"", after: "`  ${__zhompModelHubText(\"Provider requires authentication before models can be discovered.\")}`", count: 1 },
+	{ before: "\"  Provider has not been refreshed yet.\"", after: "`  ${__zhompModelHubText(\"Provider has not been refreshed yet.\")}`", count: 1 },
+	{ before: "\"  Discovery succeeded but returned 0 models. Check that /models returns { data: [{ id }] }.\"", after: "`  ${__zhompModelHubText(\"Discovery succeeded but returned 0 models. Check that /models returns { data: [{ id }] }.\")}`", count: 1 },
+	{ before: "`Set ${envVars.join(\" or \")} in your environment, or add a key in config.`", after: "__zhompModelHubText(\"Set {envVars} in your environment, or add a key in config.\", { envVars: envVars.join(__zhompModelHubText(\" or \")) })", count: 1 },
+	{ before: "`${entry.label} has no credentials configured. ${how}`", after: "`${__zhompModelHubText(\"{provider} has no credentials configured\", { provider: entry.label })}. ${how}`", count: 1 },
+	{ before: "\" (off)\"", after: "__zhompModelHubText(\" (off)\")", count: 1 },
+	{ before: "{ label: \"fallback\", action: \"fallback\" }", after: "{ label: __zhompModelHubText(\"fallback\"), action: \"fallback\" }", count: 1 },
+	{ before: "`fallbacks:${item.model.id}`", after: "__zhompModelHubText(\"fallbacks:{target}\", { target: item.model.id })", count: 1 },
+	{ before: "`fallbacks:${item.model.provider}/*`", after: "__zhompModelHubText(\"fallbacks:{target}\", { target: `${item.model.provider}/*` })", count: 1 },
+	{ before: "`for ${item.selector}`", after: "__zhompModelHubText(\"for {target}\", { target: item.selector })", count: 1 },
+	{ before: "`for ${item.model.provider}/*`", after: "__zhompModelHubText(\"for {target}\", { target: `${item.model.provider}/*` })", count: 1 },
+	{ before: "`${Math.round(ms / 60_000)}m ago`", after: "__zhompModelHubText(\"{count}m ago\", { count: String(Math.round(ms / 60_000)) })", count: 1 },
+];
+
+const JSX_STYLE_PATCHES: readonly ExactPatch[] = [
+	{ before: "\"Adding fallback for\"", after: "__zhompModelHubText(\"Adding fallback for\")", count: 1 },
+	{ before: "\"Replacing fallback of\"", after: "__zhompModelHubText(\"Replacing fallback of\")", count: 1 },
+	{ before: "\"Preset:\"", after: "__zhompModelHubText(\"Preset:\")", count: 1 },
+	{ before: "\"custom\"", after: "__zhompModelHubText(\"custom\")", count: 1 },
+	{ before: "\"Kind:\"", after: "__zhompModelHubText(\"Kind:\")", count: 1 },
+	{ before: "\"Preset name:\"", after: "__zhompModelHubText(\"Preset name:\")", count: 1 },
+	{ before: "\"New role name:\"", after: "__zhompModelHubText(\"New role name:\")", count: 1 },
+	{ before: "\"(letters, digits, - and _)\"", after: "__zhompModelHubText(\"(letters, digits, - and _)\")", count: 1 },
+	{ before: "\"Models\"", after: "__zhompModelHubText(\"Models\")", count: 1 },
+	{ before: "\" Applying model…\"", after: "` ${__zhompModelHubText(\"Applying model…\")}`", count: 1 },
+	{ before: "\" Assigning \"", after: "` ${__zhompModelHubText(\"Assigning\")} `", count: 1 },
+	{ before: "\" Roles:\"", after: "` ${__zhompModelHubText(\"Roles:\")}`", count: 1 },
+	{ before: "\"  Add an API key for this provider in config.\"", after: "`  ${__zhompModelHubText(\"Add an API key for this provider in config.\")}`", count: 1 },
+	{ before: "ROLE_TABS.map(tab => (tab === \"kind\" ? \"kinds\" : tab))", after: "ROLE_TABS.map(tab => __zhompModelHubText(tab === \"kind\" ? \"Kinds\" : tab === \"chat\" ? \"Chat\" : \"All\"))", count: 1 },
+	{ before: "segmentTrack(theme, MODEL_KIND_TABS, Math.max(0, MODEL_KIND_TABS.indexOf(hub.modelKindTab)))", after: "segmentTrack(theme, MODEL_KIND_TABS.map(tab => tab === \"all\" ? __zhompModelHubText(\"All\") : tab), Math.max(0, MODEL_KIND_TABS.indexOf(hub.modelKindTab)))", count: 1 },
+	{ before: "\"+ New role…\"", after: "`+ ${__zhompModelHubText(\"New role…\")}`", count: 1 },
+	{ before: "\"+ New fallback…\"", after: "`+ ${__zhompModelHubText(\"New fallback…\")}`", count: 1 },
+	{ before: "\"Model roles — f adds a retry fallback, cleared roles fall back to auto-selection\"", after: "__zhompModelHubText(\"Model roles — {key} adds a retry fallback, cleared roles fall back to auto-selection\", { key: \"f\" })", count: 1 },
+	{ before: "` New fallback chain — ${enter} picks the model it protects, ${cancel} cancels`", after: "` ${__zhompModelHubText(\"New fallback chain\")} — ${enter} ${__zhompModelHubText(\"picks the model it protects\")}, ${cancel} ${__zhompModelHubText(\"cancels\")}`", count: 1 },
+	{ before: "` — ${enter} picks the fallback model, ${cancel} cancels`", after: "` — ${enter} ${__zhompModelHubText(\"picks the fallback model\")}, ${cancel} ${__zhompModelHubText(\"cancels\")}`", count: 1 },
+	{ before: "` — ${enter} assigns, ${cancel} cancels`", after: "` — ${enter} ${__zhompModelHubText(\"assigns\")}, ${cancel} ${__zhompModelHubText(\"cancels\")}`", count: 1 },
+	{ before: "`Recently used models${scoped}`", after: "`${__zhompModelHubText(\"Recently used models\")}${scoped}`", count: 1 },
+	{ before: "`${entry.label} · not configured`", after: "`${entry.label} · ${__zhompModelHubText(\"not configured\")}`", count: 1 },
+	{ before: "`${entry.label} · refreshing model list…`", after: "`${entry.label} · ${__zhompModelHubText(\"refreshing model list…\")}`", count: 1 },
+	{ before: "`All available models${scoped}`", after: "`${__zhompModelHubText(\"All available models\")}${scoped}`", count: 1 },
+	{ before: "`${cycleKey} cycle:`", after: "`${cycleKey} ${__zhompModelHubText(\"cycle:\")}`", count: 1 },
+	{ before: "`  ${theme.symbols.symbol(\"nav.cursor\")} Log in with OAuth (${keyLabel(theme, \"enter\")})`", after: "`  ${theme.symbols.symbol(\"nav.cursor\")} ${__zhompModelHubText(\"Log in with OAuth\")} (${keyLabel(theme, \"enter\")})`", count: 1 },
+	{ before: "`${strip.model.id} limit:`", after: "`${strip.model.id} ${__zhompModelHubText(\"limit:\")}`", count: 1 },
+	{ before: "\" · --models scope\"", after: "__zhompModelHubText(\" · --models scope\")", count: 1 },
+	{ before: "`${entry.label} · ${entry.annotation ?? \"0\"} models${scoped}`", after: "`${entry.label} · ${__zhompModelHubText(\"{count} models\", { count: entry.annotation ?? \"0\" })}${scoped}`", count: 1 },
+	{ before: "`↑ ${window.start} more`", after: "`↑ ${__zhompModelHubText(\"{count} more\", { count: String(window.start) })}`", count: 1 },
+	{ before: "`↓ ${hub.rolesRows.length - window.end} more`", after: "`↓ ${__zhompModelHubText(\"{count} more\", { count: String(hub.rolesRows.length - window.end) })}`", count: 1 },
+	{ before: "`  ${cycleKey} cycle is empty — press c on a role to add it`", after: "`  ${__zhompModelHubText(\"{cycle} cycle is empty — press {add} on a role to add it\", { cycle: cycleKey, add: \"c\" })}`", count: 1 },
+	{ before: "`  ${entry.label} has no credentials configured`", after: "`  ${__zhompModelHubText(\"{provider} has no credentials configured\", { provider: entry.label })}`", count: 1 },
+	{ before: "`  Set ${envVars.join(\" or \")} in your environment, or add a key in config.`", after: "`  ${__zhompModelHubText(\"Set {envVars} in your environment, or add a key in config.\", { envVars: envVars.join(__zhompModelHubText(\" or \")) })}`", count: 1 },
+	{ before: "`  ${catalogCount} models in catalog:`", after: "`  ${__zhompModelHubText(\"{count} models in catalog:\", { count: String(catalogCount) })}`", count: 1 },
+	{ before: "`${enter} save preset · ${cancel} cancel`", after: "`${enter} ${__zhompModelHubText(\"save preset\")} · ${cancel} ${__zhompModelHubText(\"cancel\")}`", count: 1 },
+	{ before: "`${enter} create + pick model · ${cancel} cancel`", after: "`${enter} ${__zhompModelHubText(\"create + pick model\")} · ${cancel} ${__zhompModelHubText(\"cancel\")}`", count: 1 },
+	{ before: "`${choose} choose · ${enter} assign/clear · ${cancel} cancel`", after: "`${choose} ${__zhompModelHubText(\"choose\")} · ${enter} ${__zhompModelHubText(\"assign/clear\")} · ${cancel} ${__zhompModelHubText(\"cancel\")}`", count: 1 },
+	{ before: "`${choose} save scope · ${enter} choose · ${cancel} cancel`", after: "`${choose} ${__zhompModelHubText(\"save scope\")} · ${enter} ${__zhompModelHubText(\"choose\")} · ${cancel} ${__zhompModelHubText(\"cancel\")}`", count: 1 },
+	{ before: "`${choose} thinking level · ${enter} apply · ${cancel} keep`", after: "`${choose} ${__zhompModelHubText(\"thinking level\")} · ${enter} ${__zhompModelHubText(\"apply\")} · ${cancel} ${__zhompModelHubText(\"keep\")}`", count: 1 },
+	{ before: "`${enterRight} models · ${upDown} providers · type to search · ${kind} kind · ${cancel} cancel`", after: "`${enterRight} ${__zhompModelHubText(\"models\")} · ${upDown} ${__zhompModelHubText(\"providers\")} · ${__zhompModelHubText(\"type to search\")} · ${kind} ${__zhompModelHubText(\"kind\")} · ${cancel} ${__zhompModelHubText(\"cancel\")}`", count: 1 },
+	{ before: "`${upDown} models · ${left} providers · type to search · ${kind} kind · ${cancel} cancel`", after: "`${upDown} ${__zhompModelHubText(\"models\")} · ${left} ${__zhompModelHubText(\"providers\")} · ${__zhompModelHubText(\"type to search\")} · ${kind} ${__zhompModelHubText(\"kind\")} · ${cancel} ${__zhompModelHubText(\"cancel\")}`", count: 1 },
+	{ before: "`${upDown} providers · ${enterRight} roles · ${kind} tabs${presets ? ` · ${keyLabels(theme, [\"ctrl+left\", \"ctrl+right\"])} preset` : \"\"} · ${cancel} close`", after: "`${upDown} ${__zhompModelHubText(\"providers\")} · ${enterRight} ${__zhompModelHubText(\"roles\")} · ${kind} ${__zhompModelHubText(\"tabs\")}${presets ? ` · ${keyLabels(theme, [\"ctrl+left\", \"ctrl+right\"])} ${__zhompModelHubText(\"preset\")}` : \"\"} · ${cancel} ${__zhompModelHubText(\"close\")}`", count: 1 },
+	{ before: "`${upDown} rows · ${enter} pick · type to search · ${left} providers · ${cancel} close`", after: "`${upDown} ${__zhompModelHubText(\"rows\")} · ${enter} ${__zhompModelHubText(\"pick\")} · ${__zhompModelHubText(\"type to search\")} · ${left} ${__zhompModelHubText(\"providers\")} · ${cancel} ${__zhompModelHubText(\"close\")}`", count: 1 },
+	{ before: "`${upDown} rows · ${enter} replace · f add another · x remove${thinking}${compaction} · [/] reorder · ${left} providers`", after: "`${upDown} ${__zhompModelHubText(\"rows\")} · ${enter} ${__zhompModelHubText(\"replace\")} · f ${__zhompModelHubText(\"add another\")} · x ${__zhompModelHubText(\"remove\")}${thinking}${compaction} · [/] ${__zhompModelHubText(\"reorder\")} · ${left} ${__zhompModelHubText(\"providers\")}`", count: 1 },
+	{ before: "`${upDown} rows · ${keyLabels(theme, [\"enter\", \"f\"])} add fallback · x clear chain · ${left} providers`", after: "`${upDown} ${__zhompModelHubText(\"rows\")} · ${keyLabels(theme, [\"enter\", \"f\"])} ${__zhompModelHubText(\"add fallback\")} · x ${__zhompModelHubText(\"clear chain\")} · ${left} ${__zhompModelHubText(\"providers\")}`", count: 1 },
+	{ before: "`${upDown} rows · ${enter} new model/provider fallback chain · ${left} providers`", after: "`${upDown} ${__zhompModelHubText(\"rows\")} · ${enter} ${__zhompModelHubText(\"new model/provider fallback chain\")} · ${left} ${__zhompModelHubText(\"providers\")}`", count: 1 },
+	{ before: "` · ${keyLabels(theme, [\"p\", \"shift+p\"])} preset`", after: "` · ${keyLabels(theme, [\"p\", \"shift+p\"])} ${__zhompModelHubText(\"preset\")}`", count: 1 },
+	{ before: "`${upDown} rows · ${enter} pick · f fallback · x clear${thinking}${compaction} · c cycle · [/] reorder · n new${save}${switchPreset}`", after: "`${upDown} ${__zhompModelHubText(\"rows\")} · ${enter} ${__zhompModelHubText(\"pick\")} · f ${__zhompModelHubText(\"fallback\")} · x ${__zhompModelHubText(\"clear\")}${thinking}${compaction} · c ${__zhompModelHubText(\"cycle\")} · [/] ${__zhompModelHubText(\"reorder\")} · n ${__zhompModelHubText(\"new\")}${save}${switchPreset}`", count: 1 },
+	{ before: "`${enter} log in · ${upDown} providers · ${cancel} close`", after: "`${enter} ${__zhompModelHubText(\"log in\")} · ${upDown} ${__zhompModelHubText(\"providers\")} · ${cancel} ${__zhompModelHubText(\"close\")}`", count: 1 },
+	{ before: "`${upDown} providers · ${cancel} close`", after: "`${upDown} ${__zhompModelHubText(\"providers\")} · ${cancel} ${__zhompModelHubText(\"close\")}`", count: 1 },
+	{ before: "` · ${keyLabel(theme, \"f5\")} refresh`", after: "` · ${keyLabel(theme, \"f5\")} ${__zhompModelHubText(\"refresh\")}`", count: 1 },
+	{ before: "`${enterRight} models · ${upDown} providers · type to search · ${kind} kind${refresh} · ${cancel} close`", after: "`${enterRight} ${__zhompModelHubText(\"models\")} · ${upDown} ${__zhompModelHubText(\"providers\")} · ${__zhompModelHubText(\"type to search\")} · ${kind} ${__zhompModelHubText(\"kind\")}${refresh} · ${cancel} ${__zhompModelHubText(\"close\")}`", count: 1 },
+	{ before: "`${enter} assign roles · ${upDown} models · ${left} providers · type to search · ${kind} kind${refresh} · ${cancel} close`", after: "`${enter} ${__zhompModelHubText(\"assign roles\")} · ${upDown} ${__zhompModelHubText(\"models\")} · ${left} ${__zhompModelHubText(\"providers\")} · ${__zhompModelHubText(\"type to search\")} · ${kind} ${__zhompModelHubText(\"kind\")}${refresh} · ${cancel} ${__zhompModelHubText(\"close\")}`", count: 1 },
+	{ before: "\"pick fallback\"", after: "__zhompModelHubText(\"pick fallback\")", count: 1 },
+	{ before: "\"pick the protected model\"", after: "__zhompModelHubText(\"pick the protected model\")", count: 1 },
+	{ before: "\"assign\"", after: "__zhompModelHubText(\"assign\")", count: 1 },
+	{ before: "\" · k compaction limit\"", after: "` · k ${__zhompModelHubText(\"compaction limit\")}`", count: 1 },
+	{ before: "\" · t thinking\"", after: "` · t ${__zhompModelHubText(\"thinking\")}`", count: 2 },
+	{ before: "\" · s save preset\"", after: "` · s ${__zhompModelHubText(\"save preset\")}`", count: 1 },
+	{ before: "`${enter} ${compactionConfirmPending(strip) ? \"accept\" : \"set\"} compaction point · ${cancel} cancel`", after: "`${enter} ${compactionConfirmPending(strip) ? __zhompModelHubText(\"accept compaction point\") : __zhompModelHubText(\"set compaction point\")} · ${cancel} ${__zhompModelHubText(\"cancel\")}`", count: 1 },
+];
+function patchesFor(shape: ModelHubShape, source: string): readonly ExactPatch[] {
+	if (shape === "jsx") return JSX_PATCHES;
+	if (shape === "jsx-state") return JSX_STATE_PATCHES;
+	if (shape === "jsx-style") return JSX_STYLE_PATCHES;
 	const common = commonPatches(shape);
 	const oauthPatches = shape === "legacy" && countOccurrences(source, LEGACY_1832_OAUTH_MARKER) === 1
 		? LEGACY_1832_OAUTH_PATCHES
@@ -1156,7 +1371,13 @@ export function translateModelHubSource(
 		const translations = getTextTranslations(dictionary);
 		const translated = Object.keys(translations).length;
 		if (translated === 0) return { source, translated: 0, supported: true };
-		return { source: `${modelHubHelpers(translations)}\n\n${translatedSource}`, translated, supported: true };
+		// Keep the JSX runtime pragma before executable code.
+		const pragmaEnd = source.startsWith("/** @jsxImportSource ") ? source.indexOf("\n") + 1 : 0;
+		return {
+			source: `${translatedSource.slice(0, pragmaEnd)}${modelHubHelpers(translations)}\n\n${translatedSource.slice(pragmaEnd)}`,
+			translated,
+			supported: true,
+		};
 	} catch {
 		return { source, translated: 0, supported: false };
 	}
@@ -1176,20 +1397,39 @@ export function registerModelTranslation(modelHubPath: string, dictionary: Dicti
 			reportDiagnostic("model hub translation skipped: expected an absolute module path");
 			return;
 		}
-		const key = modulePathKey(modelHubPath);
-		const alreadyRegistered = translationsByPath.has(key);
-		translationsByPath.set(key, dictionary);
+		const targets = [resolve(modelHubPath)];
+		const modelHubSource = readFileSync(modelHubPath, "utf8");
+		if (isSupportedShape(modelHubSource) === "jsx") {
+			if (!translateModelHubSource(modelHubSource, dictionary).supported) {
+				reportDiagnostic(`model hub source shape unsupported; skipped ${modelHubPath}`);
+				return;
+			}
+			const siblings: readonly [string, ModelHubShape][] = [
+				[resolve(dirname(modelHubPath), "model-hub-state.ts"), "jsx-state"],
+				[resolve(dirname(modelHubPath), "../../styles/pickers/model-hub.ts"), "jsx-style"],
+			];
+			// The three modules form one UI. Refuse a partial hook when a sibling drifts.
+			for (const [path, shape] of siblings) {
+				const source = readFileSync(path, "utf8");
+				if (isSupportedShape(source) !== shape || !translateModelHubSource(source, dictionary).supported) {
+					reportDiagnostic(`model hub sibling source shape unsupported; skipped ${path}`);
+					return;
+				}
+				targets.push(path);
+			}
+		}
+		const alreadyRegistered = translationsByPath.has(modulePathKey(modelHubPath));
+		for (const path of targets) translationsByPath.set(modulePathKey(path), dictionary);
 		if (alreadyRegistered) return;
-		const filter = new RegExp(`^${resolve(modelHubPath).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, process.platform === "win32" ? "i" : "");
+		const filter = new RegExp(`^(?:${targets.map(path => path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`, process.platform === "win32" ? "i" : "");
 		Bun.plugin({
 			name: "zhomp-model-hub-translation",
 			setup(build) {
 				build.onLoad({ filter }, ({ path }) => {
 					const source = readFileSync(path, "utf8");
-					const result = translateModelHubSource(source, translationsByPath.get(key) ?? {});
+					const result = translateModelHubSource(source, translationsByPath.get(modulePathKey(path)) ?? {});
 					if (!result.supported) reportDiagnostic(`model hub source shape unsupported; skipped ${path}`);
-					// Bun's synchronous onLoad requires a result, including unchanged/unsupported source.
-					return { contents: result.source, loader: "ts", resolveDir: dirname(path) };
+					return { contents: result.source, loader: extname(path) === ".tsx" ? "tsx" : "ts", resolveDir: dirname(path) };
 				});
 			},
 		});
