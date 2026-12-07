@@ -1,4 +1,4 @@
-import { strictEqual } from "node:assert/strict";
+import { deepStrictEqual, strictEqual } from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -24,6 +24,7 @@ const dictionary = parseDictionaryText(readFileSync(launch.dictPath, "utf8"));
 const translations = mode === "hostile" ? {
 	...dictionary,
 	"Queue mode": '队列"; globalThis.__zhompMenuInjected = true; // $&',
+	"Resume Session ({scope})": '恢复会话（{scope}）"; globalThis.__zhompMenuInjected = true; // $&',
 	"Paste inline": "相同显示名称",
 	"Insert as editable text": "相同显示名称",
 } : dictionary;
@@ -43,6 +44,14 @@ const settings = await import(pathToFileURL(join(launch.host.packageDir, "src/co
 };
 await settings.Settings.init({ cwd: probeRoot, agentDir: probeRoot, inMemory: true, readOnly: true });
 try {
+	if (mode !== "ordinary") {
+		const loaderPath = Bun.resolveSync("@oh-my-pi/pi-coding-agent/extensibility/extensions/loader", launch.host.packageDir);
+		const loader = await import(pathToFileURL(loaderPath).href) as {
+			loadExtensions(paths: string[], cwd: string): Promise<{ errors: readonly unknown[] }>;
+		};
+		const loaded = await loader.loadExtensions([launch.extensionPath], probeRoot);
+		deepStrictEqual(loaded.errors, [], "the installed extension must translate replacement settings metadata");
+	}
 	const fixture = await createCurrentUiFixture(launch.host);
 	const translated = mode !== "ordinary";
 	const families: string[] = [];

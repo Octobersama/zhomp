@@ -40,26 +40,56 @@ export async function assertCurrentCoreSurface(
 		const factory = await component(path, name);
 		return fixture.render(() => factory(props));
 	}
+	async function settingsReplacement(ids: readonly string[]): Promise<void> {
+		const all = record(await fixture.loadModule("src/config/all-settings.ts"));
+		const orderedSettings = all.orderedSettings as () => readonly Record<string, unknown>[];
+		for (const id of ids) {
+			const setting = orderedSettings().find(item => item.id === id);
+			ok(setting, `Removed picker must retain its setting: ${id}`);
+			const ui = record(setting.ui);
+			if (id === "steeringMode" || id === "followUpMode") {
+				deepStrictEqual(record(setting.definition).values, ["all", "one-at-a-time"]);
+				strictEqual(ui.label, expected(id === "steeringMode" ? "Steering Mode" : "Follow-Up Mode"));
+			} else if (id === "terminal.showImages") {
+				strictEqual(setting.type, "boolean");
+				strictEqual(ui.label, expected("Show Inline Images"));
+			} else {
+				strictEqual(ui.options, "runtime", "theme names remain runtime values");
+				strictEqual(ui.label, expected(id === "theme.dark" ? "Dark Theme" : "Light Theme"));
+			}
+		}
+	}
 	let selectedQueue: unknown;
 
-	const queue = await render("src/ui/overlays/pickers/queue-mode-selector.tsx", "QueueModeSelector", {
-		current: "one-at-a-time", onSelect: (value: unknown) => { selectedQueue = value; }, onCancel() {},
-	});
-	try {
-		const node = picker(queue);
-		strictEqual(node.props().title, expected("Queue mode"));
-		deepStrictEqual(items(node).map(item => item.id), ["one-at-a-time", "all"]);
-		strictEqual(items(node)[1]?.label, expected("All at once"));
-		ok(queue.text.includes(expected("Queue Mode")));
-		queue.dispatch(node, { type: "activate", item: "all" });
-		strictEqual(selectedQueue, "all");
-		families.push("queue");
-	} finally { queue.dispose(); }
+	if (fixture.hasModule("src/ui/overlays/pickers/queue-mode-selector.tsx")) {
+		const queue = await render("src/ui/overlays/pickers/queue-mode-selector.tsx", "QueueModeSelector", {
+			current: "one-at-a-time", onSelect: (value: unknown) => { selectedQueue = value; }, onCancel() {},
+		});
+		try {
+			const node = picker(queue);
+			strictEqual(node.props().title, expected("Queue mode"));
+			deepStrictEqual(items(node).map(item => item.id), ["one-at-a-time", "all"]);
+			strictEqual(items(node)[1]?.label, expected("All at once"));
+			ok(queue.text.includes(expected("Queue Mode")));
+			queue.dispatch(node, { type: "activate", item: "all" });
+			strictEqual(selectedQueue, "all");
+			families.push("queue");
+		} finally { queue.dispose(); }
+	} else {
+		await settingsReplacement(["steeringMode", "followUpMode"]);
+		families.push("queue-settings");
+	}
 
 	for (const spec of [
 		{ file: "show-images-selector", name: "ShowImagesSelector", title: "Show images", props: { current: true }, ids: ["yes", "no"] },
 		{ file: "thinking-selector", name: "ThinkingSelector", title: "Thinking level", props: { current: "high", levels: ["off", "high"] }, ids: ["off", "high"] },
 	]) {
+		if (!fixture.hasModule(`src/ui/overlays/pickers/${spec.file}.tsx`)) {
+			strictEqual(spec.file, "show-images-selector", "only the removed images picker may use settings instead");
+			await settingsReplacement(["terminal.showImages"]);
+			families.push("images-settings");
+			continue;
+		}
 		const view = await render(`src/ui/overlays/pickers/${spec.file}.tsx`, spec.name, { ...spec.props, onSelect() {}, onCancel() {} });
 		try {
 			const node = picker(view);
@@ -71,18 +101,23 @@ export async function assertCurrentCoreSurface(
 	}
 
 	let selectedTheme: unknown;
-	const theme = await render("src/ui/overlays/pickers/theme-selector.tsx", "ThemeSelector", {
-		current: "Theme", themes: ["Theme", "custom-user-theme"],
-		onSelect: (value: unknown) => { selectedTheme = value; }, onCancel() {}, onPreview() {},
-	});
-	try {
-		const node = picker(theme);
-		strictEqual(node.props().title, expected("Theme"));
-		deepStrictEqual(items(node).map(item => item.label), ["Theme", "custom-user-theme"]);
-		theme.dispatch(node, { type: "activate", item: "custom-user-theme" });
-		strictEqual(selectedTheme, "custom-user-theme");
-		families.push("theme");
-	} finally { theme.dispose(); }
+	if (fixture.hasModule("src/ui/overlays/pickers/theme-selector.tsx")) {
+		const theme = await render("src/ui/overlays/pickers/theme-selector.tsx", "ThemeSelector", {
+			current: "Theme", themes: ["Theme", "custom-user-theme"],
+			onSelect: (value: unknown) => { selectedTheme = value; }, onCancel() {}, onPreview() {},
+		});
+		try {
+			const node = picker(theme);
+			strictEqual(node.props().title, expected("Theme"));
+			deepStrictEqual(items(node).map(item => item.label), ["Theme", "custom-user-theme"]);
+			theme.dispatch(node, { type: "activate", item: "custom-user-theme" });
+			strictEqual(selectedTheme, "custom-user-theme");
+			families.push("theme");
+		} finally { theme.dispose(); }
+	} else {
+		await settingsReplacement(["theme.dark", "theme.light"]);
+		families.push("theme-settings");
+	}
 
 	const account = { credentialId: 7, accountId: "account-7", position: 0, label: "Default", active: true };
 	let selectedAccount: unknown;
@@ -128,6 +163,7 @@ export async function assertCurrentCoreSurface(
 		strictEqual(items(node)[0]?.label, session.title);
 		ok(sessions.text.includes(expected("Resume Session")));
 		sessions.dispatch(node, { type: "activate", item: session.path });
+		if (hostile) ok(sessions.text.includes("globalThis.__zhompMenuInjected = true; // $&"), "hostile session title remains literal display text");
 		strictEqual(selectedSession, session);
 		families.push("sessions");
 	} finally { sessions.dispose(); }
@@ -140,7 +176,10 @@ export async function assertCurrentCoreSurface(
 		strictEqual(node.props().title, expected("Session tree"));
 		const tabs = node.props().tabs;
 		ok(Array.isArray(tabs));
-		deepStrictEqual(tabs.map(tab => record(tab).id), ["default", "no-tools", "user-only", "labeled-only", "all"]);
+		const tabIds = tabs.map(tab => record(tab).id);
+		deepStrictEqual(tabIds.filter(id => id !== "branches"), ["default", "no-tools", "user-only", "labeled-only", "all"]);
+		const branches = tabs.find(tab => record(tab).id === "branches");
+		if (branches) strictEqual(record(branches).label, expected("Branches"));
 		ok(tree.text.includes(expected("No entries found")));
 		families.push("tree");
 	} finally { tree.dispose(); }
@@ -183,6 +222,10 @@ export async function assertCurrentCoreSurface(
 	try {
 		const node = picker(plugin);
 		strictEqual(node.props().title, expected("Plugins"));
+		const pluginActions = node.props().actions;
+		ok(Array.isArray(pluginActions));
+		const installAction = pluginActions.map(record).find(action => action.id === "confirm");
+		strictEqual(installAction?.label, expected("Install"), "plugin install action translates in legacy and SelectSheet pickers");
 		strictEqual(items(node)[0]?.label, "Theme");
 		plugin.dispatch(node, { type: "activate", item: "Theme@local#project" });
 		deepStrictEqual(pluginChoice, ["Theme", "local", "project"]);
@@ -190,27 +233,37 @@ export async function assertCurrentCoreSurface(
 	} finally { plugin.dispose(); }
 
 	const inputModule = record(await fixture.loadModule("src/modes/controllers/input-controller.ts"));
-	const InputController = inputModule.InputController as new (context: Record<string, unknown>) => { presentLargePasteMenu(text: string, count: number): Promise<void> };
+	const InputController = inputModule.InputController as new (context: Record<string, unknown>) => { presentLargePasteMenu(content: string | readonly unknown[], count: number): Promise<void> };
 	const HookSelector = await component("src/ui/overlays/pickers/hook-selector.tsx", "HookSelector");
-	const inserted: string[] = [];
+	const inserted: unknown[] = [];
+	let paste: string | readonly unknown[] = "Default\nraw user content";
 	const controller = new InputController({
 		keybindings: { keysFor: () => ["escape"] },
-		composer: { insertText: (value: string) => inserted.push(value), insertTextAttachment() { throw new Error("editable paste must not become an attachment"); } },
+		composer: {
+			insertText: (value: unknown) => inserted.push(value),
+			insertRichText: (value: unknown) => inserted.push(value),
+			insertTextAttachment() { throw new Error("editable paste must not become an attachment"); },
+		},
 		async showHookSelector(title: string, options: { label: string; displayLabel?: string; description?: string }[], settings: { helpText: string }) {
-			deepStrictEqual(options.map(option => option.label), ["Attach as a wrapped block", "Attach as local file", "Paste inline", "Insert as editable text"]);
+			deepStrictEqual(options.map(option => option.label), ["Attach as a wrapped block", ...(typeof paste === "string" ? ["Attach as local file"] : []), "Paste inline", "Insert as editable text"]);
 			let selected: string | undefined;
 			const view = fixture.render(() => HookSelector({ title, options, helpText: settings.helpText, onSelect: (value: string) => { selected = value; }, onCancel() {} }));
 			try {
 				const node = picker(view);
 				const finalLabel = hostile ? "Insert as editable text" : expected("Insert as editable text");
-				strictEqual(items(node)[3]?.label, finalLabel);
-				view.dispatch(node, { type: "activate", item: "3" });
+				strictEqual(items(node)[options.length - 1]?.label, finalLabel);
+				view.dispatch(node, { type: "activate", item: String(options.length - 1) });
 				return selected;
 			} finally { view.dispose(); }
 		},
 	});
-	await controller.presentLargePasteMenu("Default\nraw user content", 2);
-	deepStrictEqual(inserted, ["Default\nraw user content"]);
+	await controller.presentLargePasteMenu(paste, 2);
+	deepStrictEqual(inserted, [paste]);
+	if (fixture.hasModule("src/session/scheduled-prompts.ts")) {
+		paste = ["Default ", { type: "secret", id: "fixture-secret", ref: "SECRET-REF" }, " raw user content"];
+		await controller.presentLargePasteMenu(paste, 1);
+		strictEqual(inserted[1], paste, "rich paste atoms and their identity stay intact");
+	}
 	families.push("workflow");
 	return families;
 }

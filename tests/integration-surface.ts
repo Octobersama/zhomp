@@ -495,6 +495,9 @@ const getterDescriptionTemplateKeys: Record<string, string | readonly string[]> 
 	"composer.recallClearedDrafts": "Keep drafts cleared with {ctrlC} in local {upDown} history until exit; disabling affects future clears",
 	doubleEscapeAction: "What pressing {escape} twice with an empty editor does: open the transcript rewind selector, open the session tree, or nothing",
 	"spelling.autocomplete": "Show predicted word completions as inline hints: {tab} accepts with a space, {right} without",
+	"input.confirmExit": "What {ctrlD} on an empty editor does before quitting: nothing (quit at once), require a second press within a moment, or ask for confirmation",
+	"input.confirmClear": "What {ctrlC} on a non-empty prompt does before clearing it: nothing (clear at once), require a second press within a moment, or ask for confirmation",
+	"input.confirmInterrupt": "{escape} on a running main-agent turn asks before stopping it; the stop control still stops at once",
 	"composer.predictions": "After a completed turn, ask the active model to predict your next message and show it as ghost text in the empty composer; {tab} or {right} inserts it without sending. Extra usage: every completed turn sends one more billed request over the whole conversation (counted in /stats)",
 	"retry.waitForUsageReset": [
 		"When a provider reports usage-limit exhaustion with a reset time (5-hour or weekly quota windows on any provider), sleep until the reset instead of failing fast past retry.maxDelayMs. Waits are abortable ({escape}) but also hold subagents, so leave off for unattended runs.",
@@ -578,6 +581,8 @@ try {
 	if (hasCurrentDescriptionSet) {
 		for (const path of Object.keys(getterDescriptionTemplateKeys)) {
 			if (path === "tui.screen" && !currentUi) continue;
+			if (path === "input.confirmExit" && !Bun.semver.satisfies(host.version, ">=19.4.2")) continue;
+			if ((path === "input.confirmClear" || path === "input.confirmInterrupt") && !Bun.semver.satisfies(host.version, ">=19.4.3")) continue;
 			if (!rawSettingDescriptions.some(description => description.path === path)) {
 				throw new Error(`Current settings host is missing initialized description metadata: ${path}`);
 			}
@@ -647,6 +652,7 @@ try {
 			escape: keyHints.formatKeyHint("escape"),
 			shift: keyHints.formatKeyHint("shift"),
 			ctrlC: keyHints.formatKeyHint("ctrl+c"),
+			ctrlD: keyHints.formatKeyHint("ctrl+d"),
 			upDown: keyHints.formatKeyHints(["up", "down"]),
 			tab: keyHints.formatKeyHint("tab"),
 			right: keyHints.formatKeyHint("right"),

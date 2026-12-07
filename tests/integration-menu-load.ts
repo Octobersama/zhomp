@@ -69,26 +69,35 @@ if (process.env.MENU_CATALOG_REQUIRE_ALL === "1") {
 		expectedAbsent.push(launch.host.version.startsWith("19.") ? "agent:src/slash-commands/seance.ts" : "tui:src/native/ask-card.ts");
 	}
 	if (Bun.semver.satisfies(launch.host.version, "<19.1.0")) expectedAbsent.push("tui:src/tools/shell-steps.ts");
+	if (Bun.semver.satisfies(launch.host.version, ">=19.4.7")) expectedAbsent.push(
+		"agent:src/ui/overlays/pickers/queue-mode-selector.tsx",
+		"agent:src/ui/overlays/pickers/show-images-selector.tsx",
+		"agent:src/ui/overlays/pickers/theme-selector.tsx",
+	);
 	deepStrictEqual([...absent].sort(), expectedAbsent.sort(), "Unexpected catalogued module inventory for this host");
 	deepStrictEqual(unsupported, [], `The current adaptation target must accept every exact menu source shape: ${JSON.stringify(sourceFailures)}`);
 }
 
-process.env.OMP_ZH_ENABLED = "1";
-process.env.OMP_ZH_PROCESS_ID = String(process.pid);
-process.env.OMP_ZH_DICT = launch.dictPath;
-const diagnosticMessages: string[] = [];
-const diagnostics = await import(pathToFileURL(join(installDir, "diagnostics.ts")).href) as {
-	setDiagnosticReporter(report: (message: string) => void): void;
-};
-diagnostics.setDiagnosticReporter(message => { diagnosticMessages.push(message); });
-const extension = await import(pathToFileURL(launch.extensionPath).href) as {
-	preparePreloadDisplayTranslations(config: LaunchConfig, configPath: string): Promise<void>;
-};
-await extension.preparePreloadDisplayTranslations(launch, configPath);
-const loaded: string[] = [];
-for (const path of paths) {
-	await import(pathToFileURL(path).href);
-	loaded.push(path);
+if (process.env.MENU_CATALOG_COMPILE_ONLY === "1") {
+	console.log(JSON.stringify({ component: "MenuCatalogue", hostVersion: launch.host.version, supported, unsupported, absent, compiled: supported.length }));
+} else {
+	process.env.OMP_ZH_ENABLED = "1";
+	process.env.OMP_ZH_PROCESS_ID = String(process.pid);
+	process.env.OMP_ZH_DICT = launch.dictPath;
+	const diagnosticMessages: string[] = [];
+	const diagnostics = await import(pathToFileURL(join(installDir, "diagnostics.ts")).href) as {
+		setDiagnosticReporter(report: (message: string) => void): void;
+	};
+	diagnostics.setDiagnosticReporter(message => { diagnosticMessages.push(message); });
+	const extension = await import(pathToFileURL(launch.extensionPath).href) as {
+		preparePreloadDisplayTranslations(config: LaunchConfig, configPath: string): Promise<void>;
+	};
+	await extension.preparePreloadDisplayTranslations(launch, configPath);
+	const loaded: string[] = [];
+	for (const path of paths) {
+		await import(pathToFileURL(path).href);
+		loaded.push(path);
+	}
+	deepStrictEqual(diagnosticMessages, [], "Actual installed menu imports must not emit transformation errors");
+	console.log(JSON.stringify({ component: "MenuCatalogue", hostVersion: launch.host.version, supported, unsupported, absent, loaded: loaded.length, diagnostics: diagnosticMessages }));
 }
-deepStrictEqual(diagnosticMessages, [], "Actual installed menu imports must not emit transformation errors");
-console.log(JSON.stringify({ component: "MenuCatalogue", hostVersion: launch.host.version, supported, unsupported, absent, loaded: loaded.length, diagnostics: diagnosticMessages }));

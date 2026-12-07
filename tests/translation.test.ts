@@ -247,29 +247,53 @@ describe("translation boundary", () => {
 		}
 	});
 
-	test("keeps current screen and mouse shortcut templates live and exact", () => {
-		const sources = [
-			"Where the session draws in a plain terminal (Tern draws its own): inline keeps the transcript in terminal scrollback; fullscreen uses the alternate screen with the composer pinned to the bottom and the transcript scrolled in omp (PgUp/PgDn, Ctrl+Home/Ctrl+End, mouse wheel), written to the terminal on exit unless Fullscreen Exit Transcript is off. Drag to select text; double-click selects a word, triple-click a line. {shift}+drag (Option+drag in iTerm2) bypasses omp selection",
-			"Capture mouse clicks in the main session so live subagent cards and HUD rows focus on click, with a hover highlight on the target, and clicks on extension-owned links reach their extension (the link-hint key picks them without the mouse). Native text selection becomes {shift}+drag while on, and in inline mode mouse capture stops native wheel scrolling — the terminal reports wheel ticks to omp instead — so scroll with the terminal's keyboard scrollback keys, or turn this off",
+	test("keeps rendered shortcut templates live and exact", () => {
+		const cases = [
+			{
+				source: "Where the session draws in a plain terminal (Tern draws its own): inline keeps the transcript in terminal scrollback; fullscreen uses the alternate screen with the composer pinned to the bottom and the transcript scrolled in omp (PgUp/PgDn, Ctrl+Home/Ctrl+End, mouse wheel), written to the terminal on exit unless Fullscreen Exit Transcript is off. Drag to select text; double-click selects a word, triple-click a line. {shift}+drag (Option+drag in iTerm2) bypasses omp selection",
+				key: "shift",
+				shortcuts: ["Shift", "⇧", "\x1b[33m⇧\x1b[0m"],
+			},
+			{
+				source: "Capture mouse clicks in the main session so live subagent cards and HUD rows focus on click, with a hover highlight on the target, and clicks on extension-owned links reach their extension (the link-hint key picks them without the mouse). Native text selection becomes {shift}+drag while on, and in inline mode mouse capture stops native wheel scrolling — the terminal reports wheel ticks to omp instead — so scroll with the terminal's keyboard scrollback keys, or turn this off",
+				key: "shift",
+				shortcuts: ["Shift", "⇧", "\x1b[33m⇧\x1b[0m"],
+			},
+			{
+				source: "What {ctrlD} on an empty editor does before quitting: nothing (quit at once), require a second press within a moment, or ask for confirmation",
+				key: "ctrlD",
+				shortcuts: ["Ctrl+D", "⌃D", "\x1b[33m⌃D\x1b[0m"],
+			},
+			{
+				source: "What {ctrlC} on a non-empty prompt does before clearing it: nothing (clear at once), require a second press within a moment, or ask for confirmation",
+				key: "ctrlC",
+				shortcuts: ["Ctrl+C", "⌃C", "\x1b[33m⌃C\x1b[0m"],
+			},
+			{
+				source: "{escape} on a running main-agent turn asks before stopping it; the stop control still stops at once",
+				key: "escape",
+				shortcuts: ["Esc", "⎋", "\x1b[33m⎋\x1b[0m"],
+			},
 		];
-		for (const source of sources) {
+		for (const { source, key, shortcuts } of cases) {
 			const { host, setting } = createFixture();
-			let shortcut = "Shift";
+			const placeholder = `{${key}}`;
+			let shortcut = shortcuts[0]!;
 			let suffix = "";
 			Object.defineProperty(setting.ui, "description", {
 				configurable: true,
-				get() { return source.replace("{shift}", shortcut) + suffix; },
+				get() { return source.replace(placeholder, shortcut) + suffix; },
 			});
-			translateSettings(host, { [source]: "保留快捷键 {shift}" });
-			for (const rendered of ["Shift", "⇧", "\x1b[33m⇧\x1b[0m"]) {
+			translateSettings(host, { [source]: `保留快捷键 ${placeholder}` });
+			for (const rendered of shortcuts) {
 				shortcut = rendered;
 				strictEqual(setting.ui.description, `保留快捷键 ${rendered}`);
 			}
 			suffix = " custom";
-			strictEqual(setting.ui.description, source.replace("{shift}", shortcut) + suffix);
+			strictEqual(setting.ui.description, source.replace(placeholder, shortcut) + suffix);
 			suffix = "";
 			translateSettings(host, { [source]: "缺少快捷键占位符" });
-			strictEqual(setting.ui.description, source.replace("{shift}", shortcut));
+			strictEqual(setting.ui.description, source.replace(placeholder, shortcut));
 		}
 	});
 

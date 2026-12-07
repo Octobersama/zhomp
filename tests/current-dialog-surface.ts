@@ -134,9 +134,11 @@ interface WelcomeApi {
 	}): unknown;
 }
 interface TipsApi {
-	tipPool(tern: boolean): string[];
+	tipPool?(tern: boolean): string[];
 	tipText(tip: string, style: { preset: string; platform: string }): unknown;
-	pickTip(tips: readonly string[], roll: number): string;
+	pickTip?(tips: readonly string[], roll: number): string;
+	welcomeTip?(options: { nagRoll: number; tipRoll: number; preset: string; tern: boolean }): string | undefined;
+	isNewTip?(tip: string): boolean;
 }
 
 /** Only text-bearing span values, not IDs, roles, action names or arbitrary object strings. */
@@ -265,6 +267,7 @@ export async function assertCurrentDialogSurface(
 		ok(formModel.errorCount() > 0, "Current form validation remains warning-only");
 		ok(formSurface.text.includes(expected("{count} flagged", { count: formModel.errorCount() })));
 		equal(nodeText(action(formSurface, "submit")), expected("Submit"));
+		equal(nodeText(action(formSurface, "cancel")), expected("Cancel"), "built-in cancel labels translate after moving to the form model");
 		formSurface.dispatch(role(formSurface, "omp.ask.card"), { type: "action", act: "submit", mods: [] });
 		ok(submittedForm.value, "Invalid answers still submit under 19.3 semantics");
 		equal(submittedForm.value.text, "1234");
@@ -401,12 +404,18 @@ export async function assertCurrentDialogSurface(
 	} finally { wizardSurface.dispose(); }
 
 	const firstTip = 'Tired of typing "keep going"? Just send a \'.\'';
-	const pool = tips.tipPool(false);
-	ok(pool.includes(expected(firstTip)), "Shipped welcome tips translate before rendering");
+	if (tips.welcomeTip) {
+		equal(tips.welcomeTip({ nagRoll: 1, tipRoll: 0, preset: "ascii", tern: false }), expected(firstTip), "Shipped welcome tips translate before selection");
+		equal(tips.welcomeTip({ nagRoll: 0, tipRoll: 0, preset: "unicode", tern: false }), expected("Please use nerdfont 😭."));
+		equal(tips.isNewTip?.("Submit [NEW]"), true, "new-tip markers stay canonical");
+	} else {
+		ok(tips.tipPool && tips.pickTip, "the earlier welcome API exposes its pool and selector");
+		ok(tips.tipPool(false).includes(expected(firstTip)), "Shipped welcome tips translate before rendering");
+		equal(tips.pickTip(["Submit", "Cancel"], 0.75), "Cancel", "Supplied tips and weighted sampling stay canonical");
+	}
 	const arbitraryTip = "Submit [Cancel](https://example.test/canonical)";
 	const styledTip = tips.tipText(arbitraryTip, { preset: "ascii", platform: "linux" }) as readonly { t: string; href?: string }[];
 	deepStrictEqual(styledTip, [{ t: "Submit " }, { t: "Cancel", s: "link", href: "https://example.test/canonical" }]);
-	equal(tips.pickTip(["Submit", "Cancel"], 0.75), "Cancel", "Supplied tips and weighted sampling stay canonical");
 	const welcomeSurface = fixture.render(() => welcome.Welcome({ version: () => "19.3.0", update: () => ({ phase: "ready", version: "19.3.1" }), tip: () => expected(firstTip), keys: () => ({ preset: "ascii", platform: "linux" }), introStart: () => null }));
 	try {
 		ok(welcomeSurface.text.includes(expected(firstTip)));

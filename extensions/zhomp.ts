@@ -134,6 +134,21 @@ const SETTING_DESCRIPTION_TEMPLATES: readonly SettingDescriptionTemplate[] = [
 		captures: ["tab"],
 	},
 	{
+		key: "What {ctrlD} on an empty editor does before quitting: nothing (quit at once), require a second press within a moment, or ask for confirmation",
+		parts: ["What ", " on an empty editor does before quitting: nothing (quit at once), require a second press within a moment, or ask for confirmation"],
+		captures: ["ctrlD"],
+	},
+	{
+		key: "What {ctrlC} on a non-empty prompt does before clearing it: nothing (clear at once), require a second press within a moment, or ask for confirmation",
+		parts: ["What ", " on a non-empty prompt does before clearing it: nothing (clear at once), require a second press within a moment, or ask for confirmation"],
+		captures: ["ctrlC"],
+	},
+	{
+		key: "{escape} on a running main-agent turn asks before stopping it; the stop control still stops at once",
+		parts: ["", " on a running main-agent turn asks before stopping it; the stop control still stops at once"],
+		captures: ["escape"],
+	},
+	{
 		key: "When a provider reports usage-limit exhaustion with a reset time (5-hour or weekly quota windows on any provider), sleep until the reset instead of failing fast past retry.maxDelayMs. Waits are abortable ({escape}) but also hold subagents, so leave off for unattended runs.",
 		parts: [
 			"When a provider reports usage-limit exhaustion with a reset time (5-hour or weekly quota windows on any provider), sleep until the reset instead of failing fast past retry.maxDelayMs. Waits are abortable (",
@@ -156,6 +171,7 @@ function isRenderedKeyFragment(name: string, value: string): boolean {
 	const plainText = value.replace(/\x1b\[[0-9;:]*m/g, "");
 	if (plainText.length === 0 || plainText.length > 24) return false;
 	if (name === "ctrlC") return /^[^\s+]{1,12}[+ ]?C$/.test(plainText);
+	if (name === "ctrlD") return /^[^\s+]{1,12}[+ ]?D$/.test(plainText);
 	if (name === "upDown") return /^[^/\s]{1,12}\/[^/\s]{1,12}$/.test(plainText);
 	return !/\s/.test(plainText);
 }

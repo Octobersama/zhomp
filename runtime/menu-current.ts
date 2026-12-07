@@ -1,4 +1,4 @@
-import type { MenuModule, MenuPatch } from "./menu-catalog";
+import { withMenuVariant, type MenuModule, type MenuPatch } from "./menu-catalog";
 import { COMMAND_MENU_MODULES } from "./menu-command-menus";
 import { WORKFLOW_MENU_MODULES } from "./menu-workflow";
 import { CURRENT_DIALOG_MENU_MODULES, CURRENT_DIALOG_MENU_TEXT_KEYS } from "./menu-current-dialogs";
@@ -123,7 +123,7 @@ const CORE_MENU_MODULES: readonly MenuModule[] = [
 			patch("empty=\"No history yet\"", "empty={__zhompMenuText(\"No history yet\")}"),
 		],
 	},
-	{
+	withMenuVariant({
 		root: "agent", path: "src/ui/overlays/pickers/session-selector.tsx",
 		patches: [
 			literal("Today"),
@@ -184,8 +184,53 @@ const CORE_MENU_MODULES: readonly MenuModule[] = [
 			patch("hint([interruptKbd()], \"cancel\")", "hint([interruptKbd()], __zhompMenuText(\"cancel\"))"),
 			patch("pinned ? \"unpin\" : \"pin\"", "pinned ? __zhompMenuText(\"unpin\") : __zhompMenuText(\"pin\")"),
 		],
-	},
-	{
+	}, [
+		"\"Today\"",
+		"\"Yesterday\"",
+		"\"This week\"",
+		"\"Earlier\"",
+		"\"1 day ago\"",
+		"\"just now\"",
+		"\"Resume\"",
+		"\"Folder\"",
+		"\"Created\"",
+		"\"Modified\"",
+		"\"Size\"",
+		"\"Status\"",
+		"\"Forked from\"",
+		"\"No sessions found\"",
+		"head=\"Conversation\"",
+		"text: \"fork\"",
+		"text: \"current\"",
+		"`${minutes} minute${minutes !== 1 ? \"s\" : \"\"} ago`",
+		"`${hours} hour${hours !== 1 ? \"s\" : \"\"} ago`",
+		"`${days} days ago`",
+	], [
+		patch('pickerAction("resume", "Resume",', 'pickerAction("resume", __zhompMenuText("Resume"),'),
+		patch('label="Resume"', 'label={__zhompMenuText("Resume")}'),
+		patch(": \"Rewind\",", ": __zhompMenuText(\"Rewind\"),"),
+		patch(": \"Edit\",", ": __zhompMenuText(\"Edit\"),"),
+		patch(": \"Retry\",", ": __zhompMenuText(\"Retry\"),"),
+		patch(": \"Fork\",", ": __zhompMenuText(\"Fork\"),"),
+		patch(": \"Transfer\",", ": __zhompMenuText(\"Transfer\"),"),
+		patch(": \"Collab\",", ": __zhompMenuText(\"Collab\"),"),
+		patch(": \"Task\",", ": __zhompMenuText(\"Task\"),"),
+		patch(": \"Linked\",", ": __zhompMenuText(\"Linked\"),"),
+		patch("text: \"Current\",", "text: __zhompMenuText(\"Current\"),"),
+		patch("text: \"Interrupted\",", "text: __zhompMenuText(\"Interrupted\"),"),
+		patch("text: \"Error\",", "text: __zhompMenuText(\"Error\"),"),
+		patch("text: \"Aborted\",", "text: __zhompMenuText(\"Aborted\"),"),
+		patch('label="Back"', 'label={__zhompMenuText("Back")}'),
+		patch("\"Forks\"", "__zhompMenuText(\"Forks\")"),
+		patch("\"Hide graph\"", "__zhompMenuText(\"Hide graph\")"),
+		patch("\"Show graph\"", "__zhompMenuText(\"Show graph\")"),
+		patch("\"Fold forks\"", "__zhompMenuText(\"Fold forks\")"),
+		patch("\"Show forks\"", "__zhompMenuText(\"Show forks\")"),
+		patch("\"No matching sessions\"", "__zhompMenuText(\"No matching sessions\")"),
+		patch("`Forks of “${sessionLabel(focus)}”`", "__zhompMenuText(\"Forks of “{session}”\", { session: sessionLabel(focus) })"),
+		patch("`${hidden + 1} branches · latest ${age === \"now\" ? \"just now\" : `${age} ago`}`", "__zhompMenuText(\"{count} branches · latest {age}\", { count: hidden + 1, age: age === \"now\" ? __zhompMenuText(\"just now\") : __zhompMenuText(\"{age} ago\", { age }) })"),
+	]),
+	withMenuVariant({
 		root: "agent", path: "src/ui/overlays/pickers/tree-selector.tsx",
 		patches: [
 			literal("Default"),
@@ -211,8 +256,12 @@ const CORE_MENU_MODULES: readonly MenuModule[] = [
 			patch("`No entries match search \"${query}\". Press `", "__zhompMenuText(\"No entries match search \\\"{query}\\\". Press \", { query })"),
 			patch("`${rows.length} entries hidden by the current filter ${FILTER_LABELS[filter()]}. Press `", "__zhompMenuText(\"{count} entries hidden by the current filter {filter}. Press \", { count: rows.length, filter: FILTER_LABELS[filter()] })"),
 		],
-	},
-	{
+	}, [
+
+	], [
+		patch("{ id: \"branches\", label: \"Branches\" }", "{ id: \"branches\", label: __zhompMenuText(\"Branches\") }"),
+	]),
+	withMenuVariant({
 		root: "agent", path: "src/ui/overlays/plugins/selector.tsx",
 		patches: [
 			literal("installed"),
@@ -220,14 +269,19 @@ const CORE_MENU_MODULES: readonly MenuModule[] = [
 			literal("Add a marketplace first: /marketplace add <source>"),
 			literal("Configured marketplaces have no plugins"),
 			literal("No plugins available", 2),
-			literal("Install"),
+			patch('pickerAction("confirm", "Install",', 'pickerAction("confirm", __zhompMenuText("Install"),'),
 			patch("title=\"Plugins\"", "title={__zhompMenuText(\"Plugins\")}"),
 			patch("noun=\"plugins\"", "noun={__zhompMenuText(\"plugins\")}"),
 			patch("{ text: scope, tone: \"accent\" as const }", "{ text: __zhompMenuText(scope), tone: \"accent\" as const }"),
 			patch("` [${scope}]`", "` [${__zhompMenuText(scope)}]`"),
 		],
-	},
-	{
+	}, [
+		'pickerAction("confirm", "Install",',
+	], [
+		patch("empty=\"No matching plugins\"", "empty={__zhompMenuText(\"No matching plugins\")}"),
+		patch('confirmLabel="Install"', 'confirmLabel={__zhompMenuText("Install")}'),
+	]),
+	withMenuVariant({
 		root: "agent", path: "src/ui/overlays/pickers/logout-account-selector.tsx",
 		patches: [
 			literal(" (active)"),
@@ -244,7 +298,14 @@ const CORE_MENU_MODULES: readonly MenuModule[] = [
 			patch("`${selectNavGlyphs()} select · ${confirmKey} ${localLabel} · F5 ${connection.disconnectLabel}${manage ? ` · F6 ${manage.label}` : \"\"} · ${cancelKey} cancel`", "__zhompMenuText(\"{nav} select · {confirm} {localLabel} · F5 {disconnect}{manage} · {cancel} cancel\", { nav: selectNavGlyphs(), confirm: confirmKey, localLabel, disconnect: connection.disconnectLabel, manage: manage ? ` · F6 ${manage.label}` : \"\", cancel: cancelKey })"),
 			patch("`${selectNavGlyphs()} select · ${confirmKey} log out account · ${cancelKey} cancel`", "__zhompMenuText(\"{nav} select · {confirm} log out account · {cancel} cancel\", { nav: selectNavGlyphs(), confirm: confirmKey, cancel: cancelKey })"),
 		],
-	},
+	}, [
+		"empty=\"No stored accounts to log out\"",
+		"t: \"No stored accounts to log out\"",
+		"`${selectNavGlyphs()} select · ${confirmKey} ${localLabel} · F5 ${connection.disconnectLabel}${manage ? ` · F6 ${manage.label}` : \"\"} · ${cancelKey} cancel`",
+	], [
+		patch("\"No stored accounts to log out\"", "__zhompMenuText(\"No stored accounts to log out\")"),
+		patch("`${selectNavGlyphs()} select · ${confirmKey} ${LOCAL_LABEL} · F5 ${connection.disconnectLabel}${manage ? ` · F6 ${manage.label}` : \"\"} · ${cancelKey} cancel`", "__zhompMenuText(\"{nav} select · {confirm} {localLabel} · F5 {disconnect}{manage} · {cancel} cancel\", { nav: selectNavGlyphs(), confirm: confirmKey, localLabel: LOCAL_LABEL, disconnect: connection.disconnectLabel, manage: manage ? ` · F6 ${manage.label}` : \"\", cancel: cancelKey })"),
+	]),
 	{
 		root: "agent", path: "src/ui/overlays/settings/provider-limits.tsx",
 		patches: [
@@ -414,7 +475,7 @@ const CORE_MENU_MODULES: readonly MenuModule[] = [
 			patch("empty=\"Nothing to copy\"", "empty={__zhompMenuText(\"Nothing to copy\")}"),
 		],
 	},
-	{
+	withMenuVariant({
 		root: "agent", path: "src/ui/overlays/pickers/rewind-selector.tsx",
 		patches: [
 			literal("no matches"),
@@ -433,7 +494,12 @@ const CORE_MENU_MODULES: readonly MenuModule[] = [
 			patch("`${dot}nothing below to drop`", "__zhompMenuText(\"{dot}nothing below to drop\", { dot })"),
 			patch("`No turns match \"${filter()?.text ?? \"\"}\"`", "__zhompMenuText(\"No turns match \\\"{query}\\\"\", { query: filter()?.text ?? \"\" })"),
 		],
-	},
+	}, [
+
+	], [
+		patch("text=\"Branches\"", "text={__zhompMenuText(\"Branches\")}"),
+		patch("`${label}${currentTheme().symbols.symbol(\"sep.dot\")}${count} branches`", "`${label}${currentTheme().symbols.symbol(\"sep.dot\")}${__zhompMenuText(\"{count} branches\", { count })}`"),
+	]),
 	{
 		root: "agent", path: "src/ui/styles/pickers/copy.ts",
 		patches: [
@@ -473,7 +539,7 @@ const CORE_MENU_MODULES: readonly MenuModule[] = [
 			patch("` ${theme.symbols.symbol(\"status.enabled\")} logged in`", "__zhompMenuText(\" {icon} logged in\", { icon: theme.symbols.symbol(\"status.enabled\") })"),
 		],
 	},
-	{
+	withMenuVariant({
 		root: "agent", path: "src/ui/styles/pickers/sessions.ts",
 		patches: [
 			literal("Delete session?"),
@@ -483,7 +549,15 @@ const CORE_MENU_MODULES: readonly MenuModule[] = [
 			literal("Rename Session"),
 			patch("`${theme.symbols.icon(\"branch\")} fork`", "__zhompMenuText(\"{icon} fork\", { icon: theme.symbols.icon(\"branch\") })"),
 		],
-	},
+	}, [
+		"`${theme.symbols.icon(\"branch\")} fork`",
+	], [
+		patch("theme.style(\"accent\", \"current\")", "theme.style(\"accent\", __zhompMenuText(\"current\"))"),
+		patch('"status.warning", "interrupted"', '"status.warning", __zhompMenuText("interrupted")'),
+		patch("\"status.aborted\", \"aborted\"", "\"status.aborted\", __zhompMenuText(\"aborted\")"),
+		patch("\"status.error\", \"error\"", "\"status.error\", __zhompMenuText(\"error\")"),
+		patch("\"status.pending\", \"pending\"", "\"status.pending\", __zhompMenuText(\"pending\")"),
+	]),
 	{
 		root: "agent", path: "src/ui/styles/pickers/rewind.ts",
 		patches: [
@@ -558,7 +632,7 @@ const CORE_MENU_MODULES: readonly MenuModule[] = [
 			literal("Filled one-row field anchored by a single accent rail"),
 		],
 	},
-	{
+	withMenuVariant({
 		root: "agent", path: "src/ui/overlays/pickers/model-picker.tsx",
 		patches: [
 			literal("Session-only switch — role models stay unchanged"),
@@ -592,7 +666,12 @@ const CORE_MENU_MODULES: readonly MenuModule[] = [
 			patch("`${nav} models · ${confirm} use for this session · ${provider}${steps} · type to search · @ quick roles · ${close}`", "__zhompMenuText(\"{upDown} models · {enter} use for this session · {provider}{level} · type to search · @ quick roles · {close}\", { upDown: nav, enter: confirm, provider, level: steps, close })"),
 			patch("taskMode() ? \"session model\" : \"task model\"", "taskMode() ? __zhompMenuText(\"session model\") : __zhompMenuText(\"task model\")"),
 		],
-	},
+	}, [
+
+	], [
+		patch("text=\"Frontier\"", "text={__zhompMenuText(\"Frontier\")}"),
+		patch("yLabel=\"Int\"", "yLabel={__zhompMenuText(\"Int\")}"),
+	]),
 	{
 		root: "agent", path: "src/ui/styles/pickers/model-picker.ts",
 		patches: [
@@ -616,7 +695,7 @@ const CORE_MENU_MODULES: readonly MenuModule[] = [
 			patch("{ value: NATIVE_TODO_BACKEND, label: \"Native\", description: \"Keep the todo list in the session only\" }", "{ value: NATIVE_TODO_BACKEND, label: __zhompMenuText(\"Native\"), description: __zhompMenuText(\"Keep the todo list in the session only\") }"),
 		],
 	},
-	{
+	withMenuVariant({
 		root: "agent", path: "src/modes/controllers/input-controller.ts",
 		patches: [
 			patch("const EDITABLE_TEXT = \"Insert as editable text\";", "const EDITABLE_TEXT = \"Insert as editable text\";\n\t\tconst canonicalChoices = [WRAPPED_BLOCK, LOCAL_FILE, INLINE, EDITABLE_TEXT];\n\t\tconst translatedChoiceLabels = canonicalChoices.map(choice => __zhompMenuText(choice));\n\t\tconst displayChoiceLabels = new Set(translatedChoiceLabels).size === translatedChoiceLabels.length\n\t\t\t? translatedChoiceLabels : canonicalChoices;"),
@@ -649,7 +728,30 @@ const CORE_MENU_MODULES: readonly MenuModule[] = [
 			patch("`Image not found at ${displayPath}. Over SSH this path is local to your terminal — paste the image directly (clipboard image-paste shortcut) to send its bytes.`", "__zhompMenuText(\"Image not found at {path}. Over SSH this path is local to your terminal — paste the image directly (clipboard image-paste shortcut) to send its bytes.\", { path: displayPath })"),
 			patch("`Image not found at ${displayPath}`", "__zhompMenuText(\"Image not found at {path}\", { path: displayPath })"),
 		],
-	},
+	}, [
+		"`Unsupported pasted image format: ${image.mimeType}`",
+	], [
+		patch("`Unsupported pasted image format: ${image.mimeType}`", "__zhompMenuText(\"Unsupported pasted image format: {type}\", { type: image.mimeType })"),
+		patch("`Unsupported pasted image format: ${mimeType}`", "__zhompMenuText(\"Unsupported pasted image format: {type}\", { type: mimeType })"),
+		patch("\"Stop current turn?\"", "__zhompMenuText(\"Stop current turn?\")"),
+		patch("\"This interrupts the agent's running turn.\"", "__zhompMenuText(\"This interrupts the agent's running turn.\")"),
+		patch("\"The paste could not be protected and was not inserted\"", "__zhompMenuText(\"The paste could not be protected and was not inserted\")"),
+		patch("\"Invalid or unsafe secret name — using a session-only secret\"", "__zhompMenuText(\"Invalid or unsafe secret name — using a session-only secret\")"),
+		patch("\"Saved secret storage is unavailable — using a session-only secret\"", "__zhompMenuText(\"Saved secret storage is unavailable — using a session-only secret\")"),
+		patch("\"Overwrite secret?\"", "__zhompMenuText(\"Overwrite secret?\")"),
+		patch("\"Clear the prompt?\"", "__zhompMenuText(\"Clear the prompt?\")"),
+		patch("\"This discards the current draft.\"", "__zhompMenuText(\"This discards the current draft.\")"),
+		patch("\"Exit omp?\"", "__zhompMenuText(\"Exit omp?\")"),
+		patch("\"This ends the session and its running work.\"", "__zhompMenuText(\"This ends the session and its running work.\")"),
+		patch("\"Ephemeral secret belongs to another session and was not pasted\"", "__zhompMenuText(\"Ephemeral secret belongs to another session and was not pasted\")"),
+		patch("`Secret \"@s:${id}\" already exists. Replace its stored value?`", "__zhompMenuText(\"Secret \\\"@s:{id}\\\" already exists. Replace its stored value?\", { id })"),
+		patch("`Secret detected (${span.label}, ${span.value.length} chars)${progress}\\nName to save for @s:<name>, or Esc / blank for session-only`", "__zhompMenuText(\"Secret detected ({label}, {count} chars){progress}\\nName to save for @s:<name>, or Esc / blank for session-only\", { label: span.label, count: span.value.length, progress })"),
+		patch("`Saved secret @s:${id}`", "__zhompMenuText(\"Saved secret @s:{id}\", { id })"),
+		patch("`Protected as ephemeral ${numberedChipLabel(lock, n ?? 1)} (this session only)`", "__zhompMenuText(\"Protected as ephemeral {secret} (this session only)\", { secret: numberedChipLabel(lock, n ?? 1) })"),
+		patch("`Reused secret ${numberedChipLabel(lock, info?.ephemeral ? (info.n ?? 1) : existingId)}`", "__zhompMenuText(\"Reused secret {secret}\", { secret: numberedChipLabel(lock, info?.ephemeral ? (info.n ?? 1) : existingId) })"),
+		patch("`Press ${actionKey(\"app.clear\", this.ctx.keybindings)} again to clear the prompt`", "__zhompMenuText(\"Press {key} again to clear the prompt\", { key: actionKey(\"app.clear\", this.ctx.keybindings) })"),
+		patch("`Press ${actionKey(\"app.exit\", this.ctx.keybindings)} again to exit`", "__zhompMenuText(\"Press {key} again to exit\", { key: actionKey(\"app.exit\", this.ctx.keybindings) })"),
+	]),
 	{
 		root: "agent", path: "src/modes/interactive-mode.ts",
 		patches: [
@@ -679,7 +781,7 @@ const TUI_MENU_MODULES: readonly MenuModule[] = [
 			literal("No items", 2),
 		],
 	},
-	{
+	withMenuVariant({
 		root: "tui", path: "src/term/painters/prefs.ts",
 		patches: [
 			literal("  No items"),
@@ -704,7 +806,16 @@ const TUI_MENU_MODULES: readonly MenuModule[] = [
 			patch("`${confirm}/${keyCapsFor(theme, [\"space\"])} to change · ${nav} · Type to search · ${close}`", "__zhompMenuText(\"{confirm}/{space} to change · {nav} · Type to search · {close}\", { confirm, space: keyCapsFor(theme, [\"space\"]), nav, close })"),
 			patch("`${count} matches`", "__zhompMenuText(\"{count} matches\", { count })"),
 		],
-	},
+	}, [
+		"`  Click/${caps(theme, \"select.confirm\")}/${keyCapsFor(theme, [\"space\"])} to toggle · ${back}`",
+		"`${caps(theme, \"select.up\")}/${caps(theme, \"select.down\")} to jump sections · ${tab}/${confirm} to settings · ${switchTabs} · ${close}`",
+		"`${confirm}/${keyCapsFor(theme, [\"space\"])} to change · ${nav} · Type to search · ${close}`",
+	], [
+		patch("`  ${[\"Click\", caps(theme, \"select.confirm\"), keyCapsFor(theme, [\"space\"])].filter(part => part !== \"\").join(\"/\")} to toggle · ${back}`", "__zhompMenuText(\"  {keys} to toggle · {back}\", { keys: [__zhompMenuText(\"Click\"), caps(theme, \"select.confirm\"), keyCapsFor(theme, [\"space\"])].filter(part => part !== \"\").join(\"/\"), back })"),
+		patch("`${jump} to jump sections`", "__zhompMenuText(\"{keys} to jump sections\", { keys: jump })"),
+		patch("`${settings} to settings`", "__zhompMenuText(\"{keys} to settings\", { keys: settings })"),
+		patch("`${changeKeys} to change · ${nav} · Type to search · ${close}`", "__zhompMenuText(\"{keys} to change · {nav} · Type to search · {close}\", { keys: changeKeys, nav, close })"),
+	]),
 	{
 		root: "tui", path: "src/term/painters/list.ts",
 		patches: [
@@ -727,10 +838,114 @@ export const CURRENT_MENU_MODULES: readonly MenuModule[] = [
 	...COMMAND_MENU_MODULES,
 	...WORKFLOW_MENU_MODULES.filter(module =>
 		module.path === "src/modes/controllers/cleanse-command-controller.ts" ||
-		module.path === "src/modes/controllers/extension-ui-controller.ts"),
+		module.path === "src/modes/controllers/extension-ui-controller.ts").map(module =>
+		module.path === "src/modes/controllers/extension-ui-controller.ts"
+			? withMenuVariant(module, [], [patch(
+				'const DECLINE_ACTIONS: readonly HtmlFormAction[] = [{ id: "decline", label: "Decline" }];',
+				'const DECLINE_ACTIONS: readonly HtmlFormAction[] = [{ id: "decline", label: __zhompMenuText("Decline") }];',
+			)])
+			: module),
 ];
 
 export const CURRENT_MENU_TEXT_KEYS: readonly string[] = [
+	"Decline",
+	"Resume",
+	"Rewind",
+	"Edit",
+	"Retry",
+	"Fork",
+	"Transfer",
+	"Collab",
+	"Task",
+	"Linked",
+	"Current",
+	"Interrupted",
+	"Error",
+	"Aborted",
+	"Back",
+	"Forks",
+	"Hide graph",
+	"Show graph",
+	"Fold forks",
+	"Show forks",
+	"No matching sessions",
+	"Forks of “{session}”",
+	"just now",
+	"{age} ago",
+	"{count} branches · latest {age}",
+	"No stored accounts to log out",
+	"{nav} select · {confirm} {localLabel} · F5 {disconnect}{manage} · {cancel} cancel",
+	"Click",
+	"  {keys} to toggle · {back}",
+	"{keys} to jump sections",
+	"{keys} to settings",
+	"{keys} to change · {nav} · Type to search · {close}",
+	"current",
+	"interrupted",
+	"aborted",
+	"error",
+	"pending",
+	"Unsupported pasted image format: {type}",
+	"Submit",
+	"submit",
+	"{keys} choose · {action}",
+	"hidden:",
+	"Cancel",
+	"to skip",
+	"press {enter} to skip",
+	"Paused",
+	"Unsettled turns: {count}",
+	"Unfinished jobs: {count}",
+	"Agent activity",
+	"advisor role default",
+	"Model:",
+	"Type to search · {enter} / click twice picks · {cancel} back",
+	"Type to search · {nav} / click highlight a model · {cancel} back",
+	"This advisor",
+	"{name} reviews with this model. Unset, it uses {model}.",
+	"Use for advisor",
+	"Select a model first",
+	"Model not in this picker",
+	"Unavailable model",
+	"{reason}: {model}",
+	"Never wait for this advisor's backlog.",
+	"Wait for all of this advisor's scheduled reviews; no wall-clock cap.",
+	"Wait until fewer than {count} scheduled reviews remain (30s cap).",
+	"Commands:",
+	"Authorization completed in browser.",
+	"Replaced by built-ins",
+	" (/mcp enable <name> connects one anyway):",
+	"Other platforms",
+	"replaced:",
+	"skipped:",
+	"Disabled",
+	" (discovered servers):",
+	"Mounted",
+	" (o2ctl mcp mount, not saved):",
+	"Configured MCP Servers",
+	"Stop current turn?",
+	"This interrupts the agent's running turn.",
+	"The paste could not be protected and was not inserted",
+	"Invalid or unsafe secret name — using a session-only secret",
+	"Saved secret storage is unavailable — using a session-only secret",
+	"Overwrite secret?",
+	"Clear the prompt?",
+	"This discards the current draft.",
+	"Exit omp?",
+	"This ends the session and its running work.",
+	"Ephemeral secret belongs to another session and was not pasted",
+	"Secret \"@s:{id}\" already exists. Replace its stored value?",
+	"Secret detected ({label}, {count} chars){progress}\nName to save for @s:<name>, or Esc / blank for session-only",
+	"Saved secret @s:{id}",
+	"Protected as ephemeral {secret} (this session only)",
+	"Reused secret {secret}",
+	"Press {key} again to clear the prompt",
+	"Press {key} again to exit",
+	"Branches",
+	"{count} branches",
+	"No matching plugins",
+	"Frontier",
+	"Int",
 	"Appearance",
 	"Model",
 	"Interaction",

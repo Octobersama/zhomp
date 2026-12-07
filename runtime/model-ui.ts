@@ -1159,7 +1159,6 @@ const JSX_PATCHES: readonly ExactPatch[] = [
 	{ before: "\"Log in\"", after: "__zhompModelHubText(\"Log in\")", count: 1 },
 	{ before: "\"Assign role\"", after: "__zhompModelHubText(\"Assign role\")", count: 1 },
 	{ before: "\"No model selected\"", after: "__zhompModelHubText(\"No model selected\")", count: 1 },
-	{ before: "\"Clear search\"", after: "__zhompModelHubText(\"Clear search\")", count: 1 },
 	{ before: "\" limit \"", after: "__zhompModelHubText(\" limit \")", count: 1 },
 	{ before: "\"Preset name \"", after: "__zhompModelHubText(\"Preset name \")", count: 1 },
 	{ before: "\"New role name \"", after: "__zhompModelHubText(\"New role name \")", count: 1 },
@@ -1201,10 +1200,10 @@ const JSX_PATCHES: readonly ExactPatch[] = [
 	{ before: "\"Matches\"", after: "__zhompModelHubText(\"Matches\")", count: 1 },
 	{ before: "\"No models available in this scope\"", after: "__zhompModelHubText(\"No models available in this scope\")", count: 1 },
 	{ before: "head=\"Fallback chain\"", after: "head={__zhompModelHubText(\"Fallback chain\")}", count: 1 },
-	{ before: "closeAction()", after: "closeAction(__zhompModelHubText(\"Close\"))", count: 5 },
 	{ before: "noun: rolesView ? \"roles\" : \"models\"", after: "noun: rolesView ? __zhompModelHubText(\"roles\") : __zhompModelHubText(\"models\")", count: 1 },
 	{ before: "`Set ${envVars.join(\" or \")} to sign in`", after: "__zhompModelHubText(\"Set {envVars} to sign in\", { envVars: envVars.join(__zhompModelHubText(\" or \")) })", count: 1 },
 	{ before: "`fallback ${row.chainIndex + 1}`", after: "`${__zhompModelHubText(\"fallback\")} ${row.chainIndex + 1}`", count: 1 },
+	{ before: "`auto → ${selector}`", after: "__zhompModelHubText(\"auto → {selector}\", { selector })", count: 1 },
 	{ before: "`cycle ${stop + 1}`", after: "__zhompModelHubText(\"cycle {count}\", { count: String(stop + 1) })", count: 1 },
 	{ before: "`Stop ${stop + 1} of the quick-switch cycle`", after: "__zhompModelHubText(\"Stop {count} of the quick-switch cycle\", { count: String(stop + 1) })", count: 1 },
 	{ before: "`${count} models in catalog`", after: "__zhompModelHubText(\"{count} models in catalog\", { count: String(count) })", count: 1 },
@@ -1215,8 +1214,31 @@ const JSX_PATCHES: readonly ExactPatch[] = [
 	{ before: "t: \"New fallback chain\"", after: "t: __zhompModelHubText(\"New fallback chain\")", count: 1 },
 ];
 
+const JSX_ACTION_PATCHES: readonly ExactPatch[] = [
+	{ before: "\"Clear search\"", after: "__zhompModelHubText(\"Clear search\")", count: 1 },
+	{ before: "closeAction()", after: "closeAction(__zhompModelHubText(\"Close\"))", count: 5 },
+];
+
+const JSX_ICON_ACTION_PATCHES: readonly ExactPatch[] = [
+	{ before: "\"Set icon\"", after: "__zhompModelHubText(\"Set icon\")", count: 1 },
+	{ before: "closeAction()", after: "closeAction(__zhompModelHubText(\"Close\"))", count: 3 },
+	{
+		before: "closeAction(hub.browser.query.length > 0 ? \"Clear search\" : undefined)",
+		after: "closeAction(hub.browser.query.length > 0 ? __zhompModelHubText(\"Clear search\") : __zhompModelHubText(\"Close\"))",
+		count: 1,
+	},
+];
+
 const JSX_STATE_PATCHES: readonly ExactPatch[] = [
 	{ before: "\"All\"", after: "__zhompModelHubText(\"All\")", count: 1 },
+	{ before: "chat: \"Chat\"", after: "chat: __zhompModelHubText(\"Chat\")", count: 1 },
+	{ before: "tiny: \"Tiny\"", after: "tiny: __zhompModelHubText(\"Tiny\")", count: 1 },
+	{ before: "image: \"Image\"", after: "image: __zhompModelHubText(\"Image\")", count: 1 },
+	{ before: "search: \"Search\"", after: "search: __zhompModelHubText(\"Search\")", count: 1 },
+	{ before: "judge: \"Judge\"", after: "judge: __zhompModelHubText(\"Judge\")", count: 1 },
+	{ before: "embedding: \"Embedding\"", after: "embedding: __zhompModelHubText(\"Embedding\")", count: 1 },
+	{ before: "rerank: \"Rerank\"", after: "rerank: __zhompModelHubText(\"Rerank\")", count: 1 },
+	{ before: "video: \"Video\"", after: "video: __zhompModelHubText(\"Video\")", count: 1 },
 	{ before: "\"400k base · f400k fixed · 80% · empty resets\"", after: "__zhompModelHubText(\"400k base · f400k fixed · 80% · empty resets\")", count: 1 },
 	{ before: "\"Roles\"", after: "__zhompModelHubText(\"Roles\")", count: 1 },
 	{ before: "\"All models\"", after: "__zhompModelHubText(\"All models\")", count: 1 },
@@ -1237,11 +1259,24 @@ const JSX_STATE_PATCHES: readonly ExactPatch[] = [
 	{ before: "`${entry.label} has no credentials configured. ${how}`", after: "`${__zhompModelHubText(\"{provider} has no credentials configured\", { provider: entry.label })}. ${how}`", count: 1 },
 	{ before: "\" (off)\"", after: "__zhompModelHubText(\" (off)\")", count: 1 },
 	{ before: "{ label: \"fallback\", action: \"fallback\" }", after: "{ label: __zhompModelHubText(\"fallback\"), action: \"fallback\" }", count: 1 },
+	{ before: "chip.action === \"fallback\" ? \"retry-fallback\" : chip.label", after: "chip.action === \"fallback\" ? __zhompModelHubText(\"retry-fallback\") : chip.label", count: 1 },
+	{ before: "{ label: \"project\", action: \"scope\", scope: \"project\" }", after: "{ label: __zhompModelHubText(\"project\"), action: \"scope\", scope: \"project\" }", count: 1 },
+	{ before: "{ label: \"global\", action: \"scope\", scope: \"global\" }", after: "{ label: __zhompModelHubText(\"global\"), action: \"scope\", scope: \"global\" }", count: 1 },
+	{ before: "label: scopedStorage ? `${scope} ${roleLabel}` : roleLabel", after: "label: scopedStorage ? `${__zhompModelHubText(scope)} ${roleLabel}` : roleLabel", count: 1 },
 	{ before: "`fallbacks:${item.model.id}`", after: "__zhompModelHubText(\"fallbacks:{target}\", { target: item.model.id })", count: 1 },
 	{ before: "`fallbacks:${item.model.provider}/*`", after: "__zhompModelHubText(\"fallbacks:{target}\", { target: `${item.model.provider}/*` })", count: 1 },
 	{ before: "`for ${item.selector}`", after: "__zhompModelHubText(\"for {target}\", { target: item.selector })", count: 1 },
 	{ before: "`for ${item.model.provider}/*`", after: "__zhompModelHubText(\"for {target}\", { target: `${item.model.provider}/*` })", count: 1 },
 	{ before: "`${Math.round(ms / 60_000)}m ago`", after: "__zhompModelHubText(\"{count}m ago\", { count: String(Math.round(ms / 60_000)) })", count: 1 },
+];
+
+const JSX_NAME_VALIDATION_PATCHES: readonly ExactPatch[] = [
+	{ before: "export const NAME_INPUT_HINT = \"letters, digits, - and _\";", after: "export const NAME_INPUT_HINT = __zhompModelHubText(\"letters, digits, - and _\");", count: 1 },
+	{ before: "\"Enter a name\"", after: "__zhompModelHubText(\"Enter a name\")", count: 1 },
+	{ before: "`Role \"${name}\" already exists`", after: "__zhompModelHubText(\"Role \\\"{name}\\\" already exists\", { name })", count: 1 },
+	{ before: "\"No spaces: use - or _ between words\"", after: "__zhompModelHubText(\"No spaces: use - or _ between words\")", count: 1 },
+	{ before: "\"Start with a letter\"", after: "__zhompModelHubText(\"Start with a letter\")", count: 1 },
+	{ before: "`Use only ${NAME_INPUT_HINT}`", after: "__zhompModelHubText(\"Use only {hint}\", { hint: NAME_INPUT_HINT })", count: 1 },
 ];
 
 const JSX_STYLE_PATCHES: readonly ExactPatch[] = [
@@ -1252,14 +1287,14 @@ const JSX_STYLE_PATCHES: readonly ExactPatch[] = [
 	{ before: "\"Kind:\"", after: "__zhompModelHubText(\"Kind:\")", count: 1 },
 	{ before: "\"Preset name:\"", after: "__zhompModelHubText(\"Preset name:\")", count: 1 },
 	{ before: "\"New role name:\"", after: "__zhompModelHubText(\"New role name:\")", count: 1 },
-	{ before: "\"(letters, digits, - and _)\"", after: "__zhompModelHubText(\"(letters, digits, - and _)\")", count: 1 },
 	{ before: "\"Models\"", after: "__zhompModelHubText(\"Models\")", count: 1 },
 	{ before: "\" Applying model…\"", after: "` ${__zhompModelHubText(\"Applying model…\")}`", count: 1 },
 	{ before: "\" Assigning \"", after: "` ${__zhompModelHubText(\"Assigning\")} `", count: 1 },
 	{ before: "\" Roles:\"", after: "` ${__zhompModelHubText(\"Roles:\")}`", count: 1 },
 	{ before: "\"  Add an API key for this provider in config.\"", after: "`  ${__zhompModelHubText(\"Add an API key for this provider in config.\")}`", count: 1 },
 	{ before: "ROLE_TABS.map(tab => (tab === \"kind\" ? \"kinds\" : tab))", after: "ROLE_TABS.map(tab => __zhompModelHubText(tab === \"kind\" ? \"Kinds\" : tab === \"chat\" ? \"Chat\" : \"All\"))", count: 1 },
-	{ before: "segmentTrack(theme, MODEL_KIND_TABS, Math.max(0, MODEL_KIND_TABS.indexOf(hub.modelKindTab)))", after: "segmentTrack(theme, MODEL_KIND_TABS.map(tab => tab === \"all\" ? __zhompModelHubText(\"All\") : tab), Math.max(0, MODEL_KIND_TABS.indexOf(hub.modelKindTab)))", count: 1 },
+	{ before: "\tMODEL_KIND_TABS,\n", after: "\tMODEL_KIND_LABELS,\n\tMODEL_KIND_TABS,\n", count: 1 },
+	{ before: "segmentTrack(theme, MODEL_KIND_TABS, Math.max(0, MODEL_KIND_TABS.indexOf(hub.modelKindTab)))", after: "segmentTrack(theme, MODEL_KIND_TABS.map(tab => MODEL_KIND_LABELS[tab]), Math.max(0, MODEL_KIND_TABS.indexOf(hub.modelKindTab)))", count: 1 },
 	{ before: "\"+ New role…\"", after: "`+ ${__zhompModelHubText(\"New role…\")}`", count: 1 },
 	{ before: "\"+ New fallback…\"", after: "`+ ${__zhompModelHubText(\"New fallback…\")}`", count: 1 },
 	{ before: "\"Model roles — f adds a retry fallback, cleared roles fall back to auto-selection\"", after: "__zhompModelHubText(\"Model roles — {key} adds a retry fallback, cleared roles fall back to auto-selection\", { key: \"f\" })", count: 1 },
@@ -1269,6 +1304,7 @@ const JSX_STYLE_PATCHES: readonly ExactPatch[] = [
 	{ before: "`Recently used models${scoped}`", after: "`${__zhompModelHubText(\"Recently used models\")}${scoped}`", count: 1 },
 	{ before: "`${entry.label} · not configured`", after: "`${entry.label} · ${__zhompModelHubText(\"not configured\")}`", count: 1 },
 	{ before: "`${entry.label} · refreshing model list…`", after: "`${entry.label} · ${__zhompModelHubText(\"refreshing model list…\")}`", count: 1 },
+	{ before: "`auto → ${assignment.model.provider}/${assignment.model.id}`", after: "__zhompModelHubText(\"auto → {selector}\", { selector: `${assignment.model.provider}/${assignment.model.id}` })", count: 1 },
 	{ before: "`All available models${scoped}`", after: "`${__zhompModelHubText(\"All available models\")}${scoped}`", count: 1 },
 	{ before: "`${cycleKey} cycle:`", after: "`${cycleKey} ${__zhompModelHubText(\"cycle:\")}`", count: 1 },
 	{ before: "`  ${theme.symbols.symbol(\"nav.cursor\")} Log in with OAuth (${keyLabel(theme, \"enter\")})`", after: "`  ${theme.symbols.symbol(\"nav.cursor\")} ${__zhompModelHubText(\"Log in with OAuth\")} (${keyLabel(theme, \"enter\")})`", count: 1 },
@@ -1308,10 +1344,31 @@ const JSX_STYLE_PATCHES: readonly ExactPatch[] = [
 	{ before: "\" · s save preset\"", after: "` · s ${__zhompModelHubText(\"save preset\")}`", count: 1 },
 	{ before: "`${enter} ${compactionConfirmPending(strip) ? \"accept\" : \"set\"} compaction point · ${cancel} cancel`", after: "`${enter} ${compactionConfirmPending(strip) ? __zhompModelHubText(\"accept compaction point\") : __zhompModelHubText(\"set compaction point\")} · ${cancel} ${__zhompModelHubText(\"cancel\")}`", count: 1 },
 ];
+
+const JSX_STYLE_NAME_PATCHES: readonly ExactPatch[] = [
+	{
+		before: 'return strip.error ? { text: strip.error, style: "error" } : { text: NAME_INPUT_HINT, style: "dim" };',
+		after: 'return strip.error ? { text: strip.error, style: "error" } : { text: NAME_INPUT_HINT, style: "dim" };',
+		count: 1,
+	},
+];
+
+const JSX_STYLE_LEGACY_NAME_PATCHES: readonly ExactPatch[] = [
+	{ before: "\"(letters, digits, - and _)\"", after: "__zhompModelHubText(\"(letters, digits, - and _)\")", count: 1 },
+];
 function patchesFor(shape: ModelHubShape, source: string): readonly ExactPatch[] {
-	if (shape === "jsx") return JSX_PATCHES;
-	if (shape === "jsx-state") return JSX_STATE_PATCHES;
-	if (shape === "jsx-style") return JSX_STYLE_PATCHES;
+	if (shape === "jsx") {
+		const iconActions = source.includes('const icon = hub.iconProviderId() ? pickerAction("icon", "Set icon", "f7") : undefined;');
+		return [...JSX_PATCHES, ...(iconActions ? JSX_ICON_ACTION_PATCHES : JSX_ACTION_PATCHES)];
+	}
+	if (shape === "jsx-state") {
+		const nameValidation = source.includes("NAME_INPUT_HINT") || source.includes("function nameError(");
+		return [...JSX_STATE_PATCHES, ...(nameValidation ? JSX_NAME_VALIDATION_PATCHES : [])];
+	}
+	if (shape === "jsx-style") {
+		const nameNotice = source.includes('export function nameNotice(');
+		return [...JSX_STYLE_PATCHES, ...(nameNotice ? JSX_STYLE_NAME_PATCHES : JSX_STYLE_LEGACY_NAME_PATCHES)];
+	}
 	const common = commonPatches(shape);
 	const oauthPatches = shape === "legacy" && countOccurrences(source, LEGACY_1832_OAUTH_MARKER) === 1
 		? LEGACY_1832_OAUTH_PATCHES

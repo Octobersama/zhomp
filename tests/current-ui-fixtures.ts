@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -24,6 +25,7 @@ export interface CurrentUiRender {
 
 export interface CurrentUiFixture {
 	readonly theme: unknown;
+	hasModule(relativePath: string): boolean;
 	loadModule(relativePath: string): Promise<unknown>;
 	render(factory: () => unknown, options?: { width?: number; height?: number; now?: number }): CurrentUiRender;
 }
@@ -72,6 +74,7 @@ export async function createCurrentUiFixture(host: { packageDir: string; tuiDir:
 	return {
 		get theme() { return themeRuntime.currentTheme(); },
 		loadModule,
+		hasModule(relativePath) { return existsSync(join(host.packageDir, relativePath)); },
 		render(factory, { width = 180, height = 60, now } = {}) {
 			const surface = tui.createSurface(() => ({ layer: factory() }));
 			function pathFor(node: CurrentUiNode): CurrentUiNode[] {

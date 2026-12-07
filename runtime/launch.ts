@@ -79,10 +79,17 @@ async function preload(configPath: string, cwd: string): Promise<void> {
 			// Since 19.2, --no-tools forbids extensions rather than only removing built-in tools.
 			const toolsDisableExtensions = noTools === true && Bun.semver.satisfies(config.host.version, ">=19.2.0");
 			if (!noExtensions && !toolsDisableExtensions) {
+				const trustedExtensions = "trustedExtensions" in parsed ? parsed.trustedExtensions : undefined;
+				if (trustedExtensions !== undefined && (!Array.isArray(trustedExtensions) ||
+					!trustedExtensions.every(path => typeof path === "string"))) {
+					throw new Error("The OMP argument parser returned invalid trusted extension paths.");
+				}
+				// Trusted-only launches must not mix in the ordinary extension mode.
+				const extensionFlag = trustedExtensions?.length ? "--trusted-extension" : "--extension";
 				// Register display transforms before the host CLI imports their consumers.
 				await registerDisplayTransforms(config, configPath);
 				// Insert before the user's `--` boundary; the host still applies its normal routing.
-				process.argv.splice(2, 0, "--extension", config.extensionPath);
+				process.argv.splice(2, 0, extensionFlag, config.extensionPath);
 			}
 		}
 	}

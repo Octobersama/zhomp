@@ -1,4 +1,4 @@
-import type { MenuModule, MenuPatch } from "./menu-catalog";
+import { withMenuVariant, type MenuModule, type MenuPatch } from "./menu-catalog";
 import { CURRENT_GIT_MENU_MODULES, CURRENT_GIT_MENU_TEXT_KEYS } from "./menu-git";
 
 // Only fixed display expressions in the current agent-owned UI. State keys and report parsers stay canonical.
@@ -320,7 +320,7 @@ export const CURRENT_MANAGEMENT_MENU_MODULES: readonly MenuModule[] = [
 			patch("\t\t\t\t\t\t<ActionButton id=\"close\" label=\"Close\" title=\"Close\" />", "\t\t\t\t\t\t<ActionButton id=\"close\" label={__zhompMenuText(\"Close\")} title={__zhompMenuText(\"Close\")} />"),
 		],
 	},
-	{
+	withMenuVariant({
 		root: "agent",
 		path: "src/ui/overlays/panels/pause-screen.tsx",
 		patches: [
@@ -338,7 +338,15 @@ export const CURRENT_MANAGEMENT_MENU_MODULES: readonly MenuModule[] = [
 			patch("\t\t\t\t\tlabel=\"Resume\"", "\t\t\t\t\tlabel={__zhompMenuText(\"Resume\")}"),
 			patch("\t\t\t\t\ttitle={`Resume  ${keyTitle(interruptKey)} ·   ${keyTitle(\"enter\")} ·   ${keyTitle(\"space\")}`}", "\t\t\t\t\ttitle={__zhompMenuText(\"Resume  {interrupt} ·   {enter} ·   {space}\", { interrupt: keyTitle(interruptKey), enter: keyTitle(\"enter\"), space: keyTitle(\"space\") })}"),
 		],
-	},
+	}, [
+		"\thead: \"Paused\",",
+		"\t\t\t\t\t\tspans={[{ s: \"muted\", t: `Unsettled turns: ${work.unsettledTurns}` }]}",
+		"\t\t\t\t\t\tspans={[{ s: \"muted\", t: `Unfinished jobs: ${work.unfinishedJobs}` }]}",
+	], [
+		patch("head: \"Paused\"", "head: __zhompMenuText(\"Paused\")"),
+		patch("`Unsettled turns: ${work.unsettledTurns}`", "__zhompMenuText(\"Unsettled turns: {count}\", { count: work.unsettledTurns })"),
+		patch("`Unfinished jobs: ${work.unfinishedJobs}`", "__zhompMenuText(\"Unfinished jobs: {count}\", { count: work.unfinishedJobs })"),
+	]),
 	{
 		root: "agent",
 		path: "src/ui/styles/panels/pause-screen.ts",
@@ -771,15 +779,19 @@ export const CURRENT_MANAGEMENT_MENU_MODULES: readonly MenuModule[] = [
 			patch("\treturn theme.fg(\"dim\", model.sendable ? `${bindingGlyph(\"tui.input.submit\", \"enter\", theme)}:send  ${keys}` : keys);", "\treturn theme.fg(\"dim\", model.sendable ? `${bindingGlyph(\"tui.input.submit\", \"enter\", theme)}:${__zhompMenuText(\"send\")}  ${keys}` : keys);"),
 		],
 	},
-	{
+	withMenuVariant({
 		root: "agent",
 		path: "src/modes/view-model/overlays/agent-activity.ts",
 		patches: [
 			patch("\t\tsummary: progress.task ?? progress.description ?? \"Agent activity\",", "\t\tsummary: progress.task ?? progress.description ?? __zhompMenuText(\"Agent activity\"),"),
 			patch("\t\t\ttitle: \"Response\",", "\t\t\ttitle: __zhompMenuText(\"Response\"),"),
 		],
-	},
-	{
+	}, [
+		"\t\tsummary: progress.task ?? progress.description ?? \"Agent activity\",",
+	], [
+		patch("summary: progress.assignment ?? progress.task ?? progress.description ?? \"Agent activity\",", "summary: progress.assignment ?? progress.task ?? progress.description ?? __zhompMenuText(\"Agent activity\"),"),
+	]),
+	withMenuVariant({
 		root: "agent",
 		path: "src/ui/overlays/advisor-config/advisor-config.tsx",
 		patches: [
@@ -923,8 +935,23 @@ export const CURRENT_MANAGEMENT_MENU_MODULES: readonly MenuModule[] = [
 			patch("\t\t\t\t\t\t\"Submit\",", "\t\t\t\t\t\t__zhompMenuText(\"Submit\"),"),
 			patch("\t\t\ttitle={() => (dirty() ? \"Advisors · unsaved\" : \"Advisors\")}", "\t\t\ttitle={() => (dirty() ? __zhompMenuText(\"Advisors · unsaved\") : __zhompMenuText(\"Advisors\"))}"),
 		],
-	},
-	{
+	}, [
+		"\t\tadvisor.model?.trim() || deps.defaultModelLabel || \"advisor role default\";",
+		"\t\t\t{ label: \"Model:\", text: modelLabel(advisor) },",
+		"\t\t\t\treturn `Type to search · ${ok} / click twice picks · ${esc} back`;",
+		"\t\t\t\tsubtitle={`${advisorName(current.index, \"This advisor\")} reviews with this model. Unset, it uses ${fallback}.`}",
+		"\t\t\t\t\tpickerAction(\"use\", \"Use for advisor\", confirmKbd(), { primary: true }),",
+	], [
+		patch("deps.defaultModelLabel || \"advisor role default\"", "deps.defaultModelLabel || __zhompMenuText(\"advisor role default\")"),
+		patch("{ label: \"Model:\", text: modelLabel(advisor), style:", "{ label: __zhompMenuText(\"Model:\"), text: modelLabel(advisor), style:"),
+		patch("`Type to search · ${ok} / click twice picks · ${esc} back`", "__zhompMenuText(\"Type to search · {enter} / click twice picks · {cancel} back\", { enter: ok, cancel: esc })"),
+		patch("`Type to search · ${selectNavGlyphs()} / click highlight a model · ${esc} back`", "__zhompMenuText(\"Type to search · {nav} / click highlight a model · {cancel} back\", { nav: selectNavGlyphs(), cancel: esc })"),
+		patch("`${advisorName(current.index, \"This advisor\")} reviews with this model. Unset, it uses ${fallback}.`", "__zhompMenuText(\"{name} reviews with this model. Unset, it uses {model}.\", { name: advisorName(current.index, __zhompMenuText(\"This advisor\")), model: fallback })"),
+		patch("pickerAction(\"use\", \"Use for advisor\", confirmKbd(), {", "pickerAction(\"use\", __zhompMenuText(\"Use for advisor\"), confirmKbd(), {"),
+		patch("\"Select a model first\"", "__zhompMenuText(\"Select a model first\")"),
+		patch("`${model ? \"Model not in this picker\" : \"Unavailable model\"}: ${sanitizeDisplayWarning(selector)}`", "__zhompMenuText(\"{reason}: {model}\", { reason: model ? __zhompMenuText(\"Model not in this picker\") : __zhompMenuText(\"Unavailable model\"), model: sanitizeDisplayWarning(selector) })"),
+	]),
+	withMenuVariant({
 		root: "agent",
 		path: "src/ui/overlays/advisor-config/model.ts",
 		patches: [
@@ -935,7 +962,15 @@ export const CURRENT_MANAGEMENT_MENU_MODULES: readonly MenuModule[] = [
 			patch("\t\t\treturn \"Wait for all of this advisor's scheduled reviews; no wall-clock cap.\";", "\t\t\treturn __zhompMenuText(\"Wait for all of this advisor's scheduled reviews; no wall-clock cap.\");"),
 			patch("\t\t\treturn `Wait until fewer than ${mode} scheduled reviews remain (30s cap).`;", "\t\t\treturn __zhompMenuText(\"Wait until fewer than {count} scheduled reviews remain (30s cap).\", { count: mode });"),
 		],
-	},
+	}, [
+		"\t\t\treturn \"Never wait for this advisor's backlog.\";",
+		"\t\t\treturn \"Wait for all of this advisor's scheduled reviews; no wall-clock cap.\";",
+		"\t\t\treturn `Wait until fewer than ${mode} scheduled reviews remain (30s cap).`;",
+	], [
+		patch("\"Never wait for this advisor's backlog.\"", "__zhompMenuText(\"Never wait for this advisor's backlog.\")"),
+		patch("\"Wait for all of this advisor's scheduled reviews; no wall-clock cap.\"", "__zhompMenuText(\"Wait for all of this advisor's scheduled reviews; no wall-clock cap.\")"),
+		patch("`Wait until fewer than ${mode} scheduled reviews remain (30s cap).`", "__zhompMenuText(\"Wait until fewer than {count} scheduled reviews remain (30s cap).\", { count: mode })"),
+	]),
 	{
 		root: "agent",
 		path: "src/modes/controllers/command-controller.ts",
@@ -958,7 +993,7 @@ export const CURRENT_MANAGEMENT_MENU_MODULES: readonly MenuModule[] = [
 			patch("\t\tif (shown) this.ctx.showWorking(\"maintenance\", { label: \"Running post-checkout hook…\", startedAt: Date.now() });", "\t\tif (shown) this.ctx.showWorking(\"maintenance\", { label: __zhompMenuText(\"Running post-checkout hook…\"), startedAt: Date.now() });"),
 		],
 	},
-	{
+	withMenuVariant({
 		root: "agent",
 		path: "src/modes/controllers/mcp-command-controller.ts",
 		patches: [
@@ -986,7 +1021,24 @@ export const CURRENT_MANAGEMENT_MENU_MODULES: readonly MenuModule[] = [
 			patch("\t\t\t\t\t\tcurrentTheme().fg(\"muted\", \" (/mcp enable <name> connects one anyway):\"),", "\t\t\t\t\t\tcurrentTheme().fg(\"muted\", __zhompMenuText(\" (/mcp enable <name> connects one anyway):\")),"),
 			patch("\t\t\t\t\t\t`  ${currentTheme().fg(\"accent\", name)}${currentTheme().fg(\"warning\", \" ◌ replaced:\")} ${currentTheme().fg(\"dim\", detail)}`,", "\t\t\t\t\t\t`  ${currentTheme().fg(\"accent\", name)}${currentTheme().fg(\"warning\", ` ◌ ${__zhompMenuText(\"replaced:\")}`)} ${currentTheme().fg(\"dim\", detail)}`,"),
 		],
-	},
+	}, [
+		"\t\t\tcurrentTheme().fg(\"accent\", \"Commands:\"),",
+		"\t\t\t\t\tthis.ctx.present(() => mcpNoteBlock(\"success\", \"✓ Authorization completed in browser.\"));",
+		"\t\t\t\t\tcurrentTheme().fg(\"accent\", \"Replaced by built-ins\") +",
+		"\t\t\t\t\t\tcurrentTheme().fg(\"muted\", \" (/mcp enable <name> connects one anyway):\"),",
+		"\t\t\t\t\t\t`  ${currentTheme().fg(\"accent\", name)}${currentTheme().fg(\"warning\", \" ◌ replaced:\")} ${currentTheme().fg(\"dim\", detail)}`,",
+	], [
+		patch("fg(\"accent\", \"Commands:\")", "fg(\"accent\", __zhompMenuText(\"Commands:\"))"),
+		patch("mcpNoteBlock(\"success\", \"✓ Authorization completed in browser.\")", "mcpNoteBlock(\"success\", \"✓ \" + __zhompMenuText(\"Authorization completed in browser.\"))"),
+		patch("section(\"Replaced by built-ins\", \" (/mcp enable <name> connects one anyway):\", replacedRows);", "section(__zhompMenuText(\"Replaced by built-ins\"), __zhompMenuText(\" (/mcp enable <name> connects one anyway):\"), replacedRows);"),
+		patch("section(\"Other platforms\", \" (/mcp enable <name> connects one anyway):\", platformRows);", "section(__zhompMenuText(\"Other platforms\"), __zhompMenuText(\" (/mcp enable <name> connects one anyway):\"), platformRows);"),
+		patch("fg(\"warning\", \" ◌ replaced:\")", "fg(\"warning\", \" ◌ \" + __zhompMenuText(\"replaced:\"))"),
+		patch("fg(\"warning\", \" ◌ skipped:\")", "fg(\"warning\", \" ◌ \" + __zhompMenuText(\"skipped:\"))"),
+		patch("section(\"Disabled\", \" (discovered servers):\", disabledRows);", "section(__zhompMenuText(\"Disabled\"), __zhompMenuText(\" (discovered servers):\"), disabledRows);"),
+		patch("\"Mounted\"", "__zhompMenuText(\"Mounted\")"),
+		patch("\" (o2ctl mcp mount, not saved):\"", "__zhompMenuText(\" (o2ctl mcp mount, not saved):\")"),
+		patch("this.#showReport(\"Configured MCP Servers\",", "this.#showReport(__zhompMenuText(\"Configured MCP Servers\"),"),
+	]),
 	{
 		root: "agent",
 		path: "src/slash-commands/helpers/stats-dashboard.ts",
@@ -1085,10 +1137,65 @@ export const CURRENT_MANAGEMENT_MENU_MODULES: readonly MenuModule[] = [
 			patch("\t\t\t\t: theme.fg(\"dim\", \"  (end)\");", "\t\t\t\t: theme.fg(\"dim\", __zhompMenuText(\"  (end)\"));"),
 		],
 	},
+	{
+		root: "agent", path: "src/slash-commands/builtin-session.ts",
+		patches: [
+			patch("title: \"Secrets\",", "title: __zhompMenuText(\"Secrets\"),"),
+			patch("title: \"Scheduled prompts\",", "title: __zhompMenuText(\"Scheduled prompts\"),"),
+			patch("ctx.showHookInput(\"Name for the secret\",", "ctx.showHookInput(__zhompMenuText(\"Name for the secret\"),"),
+			patch("ctx.showHookInput(\"Secret value\",", "ctx.showHookInput(__zhompMenuText(\"Secret value\"),"),
+			patch("ctx.showHookConfirm(\"Overwrite secret?\",", "ctx.showHookConfirm(__zhompMenuText(\"Overwrite secret?\"),"),
+			patch("`Replace the saved value for @s:${id}?`", "__zhompMenuText(\"Replace the saved value for @s:{id}?\", { id })"),
+			patch("\"Saved secrets:\"", "__zhompMenuText(\"Saved secrets:\")"),
+			patch("\"Session-only secrets:\"", "__zhompMenuText(\"Session-only secrets:\")"),
+			patch("\"  None\"", "__zhompMenuText(\"  None\")", 2),
+			patch("store.encrypted ? \"OS keychain\" : \"agent.db (OS keychain unavailable)\"", "store.encrypted ? __zhompMenuText(\"OS keychain\") : __zhompMenuText(\"agent.db (OS keychain unavailable)\")"),
+			patch("`Storage: ${source}`", "__zhompMenuText(\"Storage: {source}\", { source })"),
+			patch("\"A secret value cannot be empty.\"", "__zhompMenuText(\"A secret value cannot be empty.\")"),
+			patch("\"The name resembles a secret value. Choose a different name.\"", "__zhompMenuText(\"The name resembles a secret value. Choose a different name.\")"),
+			patch("\"Secret protection is disabled. Change secrets.enabled to add a secret.\"", "__zhompMenuText(\"Secret protection is disabled. Change secrets.enabled to add a secret.\")"),
+			patch("\"Invalid or unsafe secret name.\"", "__zhompMenuText(\"Invalid or unsafe secret name.\")", 2),
+		],
+	},
+	{
+		root: "agent", path: "src/session/scheduled-prompts.ts",
+		patches: [
+			patch("`${clockLabel(next.dueAt, nowMs)} (in ${countdown(remaining)})`", "__zhompMenuText(\"{time} (in {duration})\", { time: clockLabel(next.dueAt, nowMs), duration: countdown(remaining) })"),
+			patch("`${clockLabel(prompt.dueAt, nowMs)} (in ${countdown(remaining)})`", "__zhompMenuText(\"{time} (in {duration})\", { time: clockLabel(prompt.dueAt, nowMs), duration: countdown(remaining) })"),
+			patch("\"sending\"", "__zhompMenuText(\"sending\")", 2),
+			patch("`scheduled ${when}`", "__zhompMenuText(\"scheduled {when}\", { when })"),
+			patch("`${prompts.length} scheduled · next ${when}`", "__zhompMenuText(\"{count} scheduled · next {when}\", { count: prompts.length, when })"),
+			patch("\"No scheduled prompts. Schedule one with /schedule <2h30m|14:05|reset> <prompt>.\"", "__zhompMenuText(\"No scheduled prompts. Schedule one with /schedule <2h30m|14:05|reset> <prompt>.\")"),
+			patch("\"Cancel one with /schedule cancel <id>, or all with /schedule cancel all.\"", "__zhompMenuText(\"Cancel one with /schedule cancel <id>, or all with /schedule cancel all.\")"),
+			patch("`Scheduled prompt #${prompt.id} for ${clockLabel(prompt.dueAt, nowMs)} (in ${countdown(prompt.dueAt - nowMs)}).`", "__zhompMenuText(\"Scheduled prompt #{id} for {time} (in {duration}).\", { id: prompt.id, time: clockLabel(prompt.dueAt, nowMs), duration: countdown(prompt.dueAt - nowMs) })"),
+		],
+	},
 	...CURRENT_GIT_MENU_MODULES,
 ];
 
 export const CURRENT_MANAGEMENT_MENU_TEXT_KEYS: readonly string[] = [
+	"Secrets",
+	"Scheduled prompts",
+	"Name for the secret",
+	"Secret value",
+	"Replace the saved value for @s:{id}?",
+	"Saved secrets:",
+	"Session-only secrets:",
+	"  None",
+	"OS keychain",
+	"agent.db (OS keychain unavailable)",
+	"Storage: {source}",
+	"A secret value cannot be empty.",
+	"The name resembles a secret value. Choose a different name.",
+	"Secret protection is disabled. Change secrets.enabled to add a secret.",
+	"Invalid or unsafe secret name.",
+	"{time} (in {duration})",
+	"sending",
+	"scheduled {when}",
+	"{count} scheduled · next {when}",
+	"No scheduled prompts. Schedule one with /schedule <2h30m|14:05|reset> <prompt>.",
+	"Cancel one with /schedule cancel <id>, or all with /schedule cancel all.",
+	"Scheduled prompt #{id} for {time} (in {duration}).",
 	"   no units",
 	"   … {count} more lines",
 	"  (end)",

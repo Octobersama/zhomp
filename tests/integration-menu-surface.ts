@@ -356,8 +356,9 @@ try {
 	const modelPickerSource = readFileSync(join(launch.host.tuiDir, ...modelPickerCatalogModule.path.split("/")), "utf8");
 	const selectionOnlyAvailable = modelPickerSource.includes(selectOnlyPatch.before);
 	const composerPicker = modelPickerSource.includes('anchor: "composer",');
+	let menuRenderRequests = 0;
 	const modelPicker = new modelPickerModule.ModelPickerComponent(
-		{ terminal: { rows: 32 }, requestRender() { throw new Error("Unexpected menu rerender"); } },
+		{ terminal: { rows: 32 }, requestRender() { menuRenderRequests++; } },
 		modelSettings,
 		modelRegistry,
 		[{ model }],
@@ -370,6 +371,10 @@ try {
 			...(selectionOnlyAvailable ? { selectOnly: true } : {}),
 		},
 	);
+	// The real picker requests a repaint when its asynchronous freshness check settles.
+	const paintTurn = Promise.withResolvers<void>();
+	setTimeout(paintTurn.resolve, 0);
+	await paintTurn.promise;
 	const pickerAnsi = Bun.stripANSI(modelPicker.render(120).join("\n"));
 	const pickerContext: NativeContext = {
 		cols: 120,
@@ -778,6 +783,7 @@ try {
 			sourceSupported: modelPickerSupported,
 			selectionOnlyAvailable,
 			composerPicker,
+			renderRequests: menuRenderRequests,
 			hostileTemplateLiteral,
 		},
 		thinking: {

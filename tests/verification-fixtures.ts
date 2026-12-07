@@ -20,13 +20,23 @@ export function runCommand(
 	const child = spawn(command, [...args], { cwd: options.cwd, env: options.env, stdio: ["ignore", "pipe", "pipe"] });
 	let stdout = "";
 	let stderr = "";
+	const timeoutMs = options.timeout ?? 30_000;
+	let timedOut = false;
 	child.stdout.on("data", chunk => { stdout += String(chunk); });
 	child.stderr.on("data", chunk => { stderr += String(chunk); });
 	const timeout = setTimeout(() => {
+		timedOut = true;
 		child.kill();
-	}, options.timeout ?? 30000);
+	}, timeoutMs);
 	child.on("error", error => { clearTimeout(timeout); reject(error); });
-	child.on("close", code => { clearTimeout(timeout); resolve({ exitCode: code ?? 1, stdout, stderr }); });
+	child.on("close", (code, signal) => {
+		clearTimeout(timeout);
+		if (timedOut || signal) {
+			const reason = timedOut ? `timed out after ${timeoutMs} ms` : `terminated by ${signal}`;
+			stderr += `${stderr && !stderr.endsWith("\n") ? "\n" : ""}Command ${reason}: ${command}\n`;
+		}
+		resolve({ exitCode: timedOut ? 1 : code ?? 1, stdout, stderr });
+	});
 	return promise;
 }
 

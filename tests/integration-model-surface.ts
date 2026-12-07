@@ -888,11 +888,16 @@ try {
 
 	}
 	const roleFallbackModels = [model, buildDisplayModel("Models", "Other", "Other")];
+	let roleFallbackFiltersByRole = false;
 	const roleFallbackSettings: ModelHubSettings = {
 		...settings,
 		getRoleInfo(role) {
 			const info = settings.getRoleInfo(role);
-			return role === "smol" ? { ...info, accepts: candidate => candidate.id === model.id } : info;
+			if (role !== "smol") return info;
+			return { ...info, accepts: candidate => {
+				if (candidate.id === "Other") roleFallbackFiltersByRole = true;
+				return candidate.id === model.id;
+			} };
 		},
 	};
 	const roleFallbackRegistry = createProviderRegistry({ ...counters }, {
@@ -913,14 +918,15 @@ try {
 	roleFallbackHub.handleInput("\x1b[A");
 	roleFallbackHub.handleInput("\r");
 	roleFallbackHub.handleInput("\x1b[B");
+	// Observe the actual candidate-pool contract: filtering was backported to 18.x.
+	roleFallbackFiltersByRole = false;
 	roleFallbackHub.handleInput("f");
 	const roleFallbackAnsi = Bun.stripANSI(roleFallbackHub.render(160).join("\n"));
-	const roleFallbackFiltersByRole = Bun.semver.satisfies(launch.host.version, ">=19.0.0");
 	ok(roleFallbackAnsi.includes("Models/Roles"), "role-keyed fallback selection must preserve the model selector");
 	strictEqual(
 		roleFallbackAnsi.includes("Models/Other"),
 		!roleFallbackFiltersByRole,
-		"19.x role-keyed fallback selection must filter models rejected by the role, while 18.x keeps its existing behavior",
+		"fallback candidates rejected by the consulted role predicate must stay out of the picker",
 	);
 	roleFallbackHub.dispose();
 	fixtureHubs.pop();

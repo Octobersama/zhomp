@@ -27,7 +27,7 @@ interface Browser {
 }
 interface Hub {
 	browser: Browser;
-	strip: { kind: string; purpose?: string; field?: { text: string }; chips?: readonly { label: string; action: string }[] } | null;
+	strip: { kind: string; purpose?: string; field?: { text: string }; chips?: readonly { label: string; action: string; role?: string; scope?: string }[] } | null;
 	refreshAfterExternalMutation(): void;
 }
 interface Action { id: string; label: string; keys?: readonly string[] }
@@ -95,6 +95,7 @@ export async function verifyModelJsxSurface({ launch, probeRoot, mode, dictionar
 		const component = await localModule<{ ModelHub(props: Props): Node }>(launch.host.modelHubPath);
 		const browserModule = await localModule<{ ModelBrowser(props: { browser: Browser }): Node }>(join(dirname(launch.host.modelHubPath), "model-browser.tsx"));
 		const browserState = await localModule<{ ModelBrowserState: new (source: unknown) => Browser }>(join(dirname(launch.host.modelHubPath), "model-browser-state.ts"));
+		const stateModule = await localModule<{ NAME_INPUT_HINT?: string }>(join(dirname(launch.host.modelHubPath), "model-hub-state.ts"));
 		const paintModule = await hostModule<{
 			painterFor(node: Node): ((node: Node, context: Props) => { rows: readonly string[] }) | undefined;
 		}>("@oh-my-pi/pi-tui/term/paint");
@@ -222,6 +223,15 @@ export async function verifyModelJsxSurface({ launch, probeRoot, mode, dictionar
 		strictEqual(scopes.find(scope => scope.id === "provider:Models")?.label, "Models");
 		const initialItems = initial.items as readonly Item[];
 		strictEqual(initialItems.find(item => item.id === "Models/Roles")?.id, "Models/Roles");
+		const kindLabels: Readonly<Record<string, string>> = {
+			all: "All", chat: "Chat", tiny: "Tiny", image: "Image", tts: "TTS", stt: "STT",
+			search: "Search", judge: "Judge", embedding: "Embedding", rerank: "Rerank", video: "Video",
+		};
+		for (const tab of initial.tabs as readonly { id: string; label: string }[]) {
+			const caption = kindLabels[tab.id];
+			ok(caption, `unknown kind tab ${tab.id}`);
+			strictEqual(tab.label, caption === "TTS" || caption === "STT" ? caption : label(caption), `kind label ${tab.id}`);
+		}
 		assertActions(node, { assign: "Assign role", close: "Close" });
 		const initialTree = snapshot(node);
 		const previewNodes = descendants(node);
@@ -259,6 +269,25 @@ export async function verifyModelJsxSurface({ launch, probeRoot, mode, dictionar
 		action(node, "roles:new");
 		ok(stripText(node).includes(label("New role name ")));
 		assertActions(node, { roleName: "Create role", close: "Cancel" });
+		if (stateModule.NAME_INPUT_HINT !== undefined) {
+			strictEqual(stateModule.NAME_INPUT_HINT, label("letters, digits, - and _"));
+			ok(stripText(node).includes(label("letters, digits, - and _")));
+			const invalidNames: readonly { input: string; message: string; values?: Readonly<Record<string, string>> }[] = [
+				{ input: "", message: "Enter a name" },
+				{ input: "default", message: 'Role "{name}" already exists', values: { name: "default" } },
+				{ input: "two words", message: "No spaces: use - or _ between words" },
+				{ input: "9model", message: "Start with a letter" },
+				{ input: "model@", message: "Use only {hint}", values: { hint: label("letters, digits, - and _") } },
+			];
+			for (const invalid of invalidNames) {
+				action(node, "cancel");
+				action(node, "roles:new");
+				for (const character of invalid.input) key(node, character, character);
+				action(node, "roleName");
+				strictEqual(hub.strip?.purpose, "role", "invalid names must not leave the field or create a role");
+				ok(stripText(node).includes(label(invalid.message, invalid.values)));
+			}
+		}
 		action(node, "cancel");
 		action(node, "roles:save");
 		ok(stripText(node).includes(label("Preset name ")));
@@ -300,6 +329,16 @@ export async function verifyModelJsxSurface({ launch, probeRoot, mode, dictionar
 		action(node, "assign");
 		ok(hub.strip?.chips?.some(chip => chip.label === label("fallbacks:{target}", { target: "Roles" })));
 		action(node, "cancel");
+		source.modelRoleStorage = "project";
+		const projectScope = mount();
+		action(projectScope.node, "assign");
+		for (const scope of ["project", "global"]) {
+			const chip = projectScope.hub.strip?.chips?.find(item => item.role === "default" && item.scope === scope);
+			ok(chip, `the original ${scope} role scope must remain selectable`);
+			strictEqual(chip.label, `${label(scope)} default`);
+		}
+		action(projectScope.node, "cancel");
+		source.modelRoleStorage = "global";
 		const oauthId = oauth.getOAuthProviders()[0]?.id;
 		ok(oauthId, "host must provide an OAuth fixture");
 		const oauthIds = new Set(oauth.getOAuthProviders().map(provider => provider.id));

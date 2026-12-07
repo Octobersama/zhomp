@@ -23,18 +23,13 @@ test("filesystem identity accepts directory aliases and rejects different direct
 	} finally { removeTree(root); }
 });
 
-test("installation rejects unsupported hosts but accepts compatible updates", () => {
+test("installation rejects unsupported or incomplete hosts without publishing files", () => {
 	const root = makeTempDir("zhomp-version");
 	try {
 		const oldHost = createHostFixture(join(root, "18.3.1"), "18.3.1");
 		const oldHome = join(root, "old-home");
 		throws(() => install(repoDir, { OMP_ZH_HOME: oldHome, OMP_ZH_PACKAGE_DIR: oldHost }));
 		strictEqual(existsSync(oldHome), false);
-		for (const compatibleVersion of [minimumVersion, "18.4.1", "19.0.1", "19.3.0"]) {
-			const host = createHostFixture(join(root, compatibleVersion), compatibleVersion);
-			const result = install(repoDir, { OMP_ZH_HOME: join(root, `home-${compatibleVersion}`), OMP_ZH_PACKAGE_DIR: host });
-			strictEqual(sameFileSystemEntry(result.packageDir, host), true);
-		}
 		const unsupportedHost = createHostFixture(join(root, "20.0.0"), "20.0.0");
 		const unsupportedHome = join(root, "unsupported-home");
 		throws(() => install(repoDir, { OMP_ZH_HOME: unsupportedHome, OMP_ZH_PACKAGE_DIR: unsupportedHost }));
@@ -44,6 +39,18 @@ test("installation rejects unsupported hosts but accepts compatible updates", ()
 		throws(() => validatePackage(broken, range));
 	} finally { removeTree(root); }
 });
+
+// Keep each real filesystem install under its own deadline, including a cold Windows run.
+for (const version of [minimumVersion, "18.4.1", "19.0.1", "19.3.0", "19.4.7"]) {
+	test(`installation accepts compatible OMP ${version}`, () => {
+		const root = makeTempDir("zhomp-compatible-version");
+		try {
+			const host = createHostFixture(root, version);
+			const result = install(repoDir, { OMP_ZH_HOME: join(root, "home"), OMP_ZH_PACKAGE_DIR: host });
+			strictEqual(sameFileSystemEntry(result.packageDir, host), true);
+		} finally { removeTree(root); }
+	});
+}
 
 test("host package identities reject non-canonical SemVer versions", () => {
 	const root = makeTempDir("zhomp-invalid-version");
@@ -174,7 +181,8 @@ test("publish rejects valid and dangling links before changing any target", () =
 	} finally { removeTree(root); }
 });
 
-// Three native launches each retain runCommand's 30-second subprocess deadline.
+// Windows CI has hit the 30s native-launch deadline; keep the extra allowance local.
+const nativeLauncherChildTimeout = process.platform === "win32" ? 60_000 : 30_000;
 test("installed launcher follows host parser semantics and clears inherited runtime markers", async () => {
 	const root = makeTempDir("zhomp-launch-args");
 	try {
@@ -205,6 +213,7 @@ test("installed launcher follows host parser semantics and clears inherited runt
 			}
 			const result = await runCommand(command, args, {
 				cwd: project,
+				timeout: nativeLauncherChildTimeout,
 				env: {
 					...process.env,
 					OMP_ZH_CONFIG: join(root, "stale-launch.json"),
@@ -255,16 +264,84 @@ test("installed launcher follows host parser semantics and clears inherited runt
 			}
 		}
 	} finally { removeTree(root); }
-}, 120_000);
-test("no-tools keeps legacy extensions but suppresses them for the migrated host", async () => {
-	const root = makeTempDir("zhomp-no-tools");
+}, 3 * nativeLauncherChildTimeout + 30_000);
+
+test("trusted-only launches preserve the host's extension mode and mixed-flag rejection", async () => {
+	const root = makeTempDir("zhomp-trusted-launch");
 	try {
-		for (const version of [minimumVersion, "19.3.0"]) {
-			const packageDir = createHostFixture(join(root, version), version);
-			const home = join(root, `home-${version}`);
+		const packageDir = createHostFixture(root, "19.4.7");
+		const argsPath = join(packageDir, "src", "cli", "args.ts");
+		writeText(join(packageDir, "src", "cli", "base-args.ts"), readFileSync(argsPath, "utf8"));
+		writeText(argsPath, `import { isAbsolute } from "node:path";
+import { parseArgs as baseParseArgs } from "./base-args";
+export function parseArgs(args: string[]) {
+	const parsed = baseParseArgs(args);
+	const extensions: string[] = [];
+	const trustedExtensions: string[] = [];
+	for (let i = 0; i < args.length; i++) {
+		const token = args[i];
+		if (token === "--") break;
+		const equals = token.indexOf("=");
+		const name = equals < 0 ? token : token.slice(0, equals);
+		if (name === "--system-prompt" && equals < 0) { i++; continue; }
+		if (name !== "--trusted-extension" && name !== "--extension") continue;
+		const value = equals < 0 ? args[++i] : token.slice(equals + 1);
+		if (!value || value.startsWith("--")) throw new Error("extension requires a path");
+		if (name === "--trusted-extension") {
+			if (!isAbsolute(value)) throw new Error("trusted extension requires an absolute path");
+			trustedExtensions.push(value);
+		} else extensions.push(value);
+	}
+	if (trustedExtensions.length && extensions.length) throw new Error("--trusted-extension cannot be combined with --extension");
+	if (parsed.noTools && (trustedExtensions.length || extensions.length)) throw new Error("--no-tools cannot be combined with explicit extensions");
+	return { ...parsed, extensions, trustedExtensions };
+}
+`);
+		writeText(join(packageDir, "src", "cli.ts"), `import { parseArgs } from "./cli/args";
+const args = process.argv.slice(2);
+const parsed = parseArgs(args);
+console.log(JSON.stringify({ args, parsed, main: Bun.main }));
+`);
+		const home = join(root, "home");
+		install(repoDir, { OMP_ZH_HOME: home, OMP_ZH_PACKAGE_DIR: packageDir });
+		const launcher = join(home, ".omp", "zh", "launch.ts");
+		const extension = join(home, ".omp", "agent", "extensions", "zhomp.ts");
+		const trusted = join(root, "user extension.ts");
+		writeText(trusted, "export default function () {}\n");
+		const scenarios = [
+			{ args: ["--trusted-extension", trusted], flag: "--trusted-extension" },
+			{ args: [`--trusted-extension=${trusted}`], flag: "--trusted-extension" },
+			{ args: ["--system-prompt", "--trusted-extension"], flag: "--extension" },
+			{ args: ["--", "--trusted-extension", trusted], flag: "--extension" },
+			{ args: ["--trusted-extension", trusted, "--no-extensions"], flag: undefined },
+		];
+		for (const scenario of scenarios) {
+			const result = await runCommand(process.execPath, ["--no-install", "--no-env-file", "--config=runtime/zhomp.toml", launcher, "--", ...scenario.args]);
+			strictEqual(result.exitCode, 0, result.stderr || result.stdout);
+			const output = JSON.parse(result.stdout) as { args: string[]; main: string };
+			strictEqual(sameFileSystemEntry(output.main, join(packageDir, "src", "cli.ts")), true, "workers must re-enter the actual host CLI");
+			deepStrictEqual(output.args, scenario.flag ? [scenario.flag, extension, ...scenario.args] : scenario.args);
+		}
+		for (const args of [
+			["--trusted-extension", trusted, "--extension", trusted],
+			["--trusted-extension", trusted, "--no-tools"],
+		]) {
+			const result = await runCommand(process.execPath, ["--no-install", "--no-env-file", "--config=runtime/zhomp.toml", launcher, "--", ...args]);
+			strictEqual(result.exitCode, 1);
+			strictEqual(result.stderr.includes("cannot be combined"), true, result.stderr);
+		}
+	} finally { removeTree(root); }
+}, 240_000);
+
+for (const version of [minimumVersion, "19.3.0", "19.4.7"]) {
+	test(`no-tools follows OMP ${version} extension semantics`, async () => {
+		const root = makeTempDir("zhomp-no-tools");
+		try {
+			const packageDir = createHostFixture(root, version);
+			const home = join(root, "home");
 			install(repoDir, { OMP_ZH_HOME: home, OMP_ZH_PACKAGE_DIR: packageDir });
 			const launcher = join(home, ".omp", "zh", "launch.ts");
-			for (const args of [["--no-tools"], ["--system-prompt", "--no-tools"], ["--", "--no-tools"]]) {
+			for (const args of [["--no-tools"], ["--no-tools=true"], ["--system-prompt", "--no-tools"], ["--", "--no-tools"]]) {
 				const result = await runCommand(process.execPath, ["--no-install", "--no-env-file", "--config=runtime/zhomp.toml", launcher, "--", ...args]);
 				strictEqual(result.exitCode, 0, result.stderr || result.stdout);
 				const output = JSON.parse(result.stdout) as { args: string[] };
@@ -272,9 +349,9 @@ test("no-tools keeps legacy extensions but suppresses them for the migrated host
 				strictEqual(output.args[0] === "--extension", inject, `${version}: ${args.join(" ")}`);
 				deepStrictEqual(inject ? output.args.slice(2) : output.args, args);
 			}
-		}
-	} finally { removeTree(root); }
-});
+		} finally { removeTree(root); }
+	}, 125_000);
+}
 
 test("successful reinstall is idempotent and preserves caller files", () => {
 	const root = makeTempDir("zhomp-reinstall");

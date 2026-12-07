@@ -27,6 +27,19 @@ export interface MenuModule {
 	variants?: readonly (readonly MenuPatch[])[];
 }
 
+/** Share unchanged anchors while retaining one complete legacy or current source shape. */
+export function withMenuVariant(module: MenuModule, replaced: readonly string[], current: readonly MenuPatch[]): MenuModule {
+	const anchors = new Set(replaced);
+	const previous = module.patches.filter(patch => anchors.has(patch.before));
+	// An added-only shape must be wholly absent on older hosts, never partially present.
+	const shapes = [previous.length > 0 ? previous : current.map(patch => ({ ...patch, count: 0 })), current];
+	return {
+		...module,
+		patches: module.patches.filter(patch => !anchors.has(patch.before)),
+		variants: module.variants?.flatMap(variant => shapes.map(shape => [...variant, ...shape])) ?? shapes,
+	};
+}
+
 const LEGACY_SESSION_RESUME_LABEL: MenuPatch = {
 	before: 'this.#actionLabel = options.actionLabel ?? "Resume";',
 	after: 'this.#actionLabel = options.actionLabel ?? __zhompMenuText("Resume");',
@@ -651,9 +664,14 @@ export const MENU_MODULES: readonly MenuModule[] = [
 	},
 ];
 
+const PRE_1947_CURRENT_MENU_MODULES = CURRENT_MENU_MODULES.filter(module =>
+	module.path !== "src/slash-commands/builtin-session.ts" &&
+	module.path !== "src/session/scheduled-prompts.ts");
+
 /** Select the application UI layout belonging to the validated host version. */
 export function getMenuModules(version: string): readonly MenuModule[] {
-	return Bun.semver.satisfies(version, ">=19.2.0") ? CURRENT_MENU_MODULES : MENU_MODULES;
+	if (Bun.semver.satisfies(version, ">=19.4.7")) return CURRENT_MENU_MODULES;
+	return Bun.semver.satisfies(version, ">=19.2.0") ? PRE_1947_CURRENT_MENU_MODULES : MENU_MODULES;
 }
 
 export { MENU_TEXT_KEYS } from "./menu-text";

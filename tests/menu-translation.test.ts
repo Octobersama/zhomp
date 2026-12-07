@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, test } from "bun:test";
-import { getMenuModules, MENU_MODULES, MENU_TEXT_KEYS } from "../runtime/menu-catalog";
+import { getMenuModules, MENU_MODULES, MENU_TEXT_KEYS, withMenuVariant } from "../runtime/menu-catalog";
 import type { MenuModule } from "../runtime/menu-catalog";
 import { translateMenuSource } from "../runtime/menu-ui";
 import { parseDictionaryText } from "./dictionary-validation";
@@ -89,6 +89,10 @@ describe("menu translation catalogue", () => {
 			patches: [{ before: '"Settings"', after: '__zhompMenuText("Settings")' }],
 			variants: [[legacy], [current]],
 		};
+		const withOptionalFooter = withMenuVariant(module, [], [
+			{ before: '"Preview:"', after: '__zhompMenuText("Preview:")' },
+			{ before: '"Close"', after: '__zhompMenuText("Close")' },
+		]);
 		const cases = [
 			{ name: "legacy", body: '"No matching settings"', module, supported: true, expected: ["设置", "没有匹配的设置"] },
 			{ name: "current", body: '"Search sessions…"', module, supported: true, expected: ["设置", "搜索会话…"] },
@@ -96,12 +100,16 @@ describe("menu translation catalogue", () => {
 			{ name: "ambiguous", body: '"Search sessions…"', module: { ...module, variants: [[current], [current]] }, supported: false, expected: ["Settings", "Search sessions…"] },
 			{ name: "incomplete", body: '"Search sessions…"', module: { ...module, variants: [[legacy], [current, { before: '"Missing footer"', after: '"页脚"' }]] }, supported: false, expected: ["Settings", "Search sessions…"] },
 			{ name: "overlap", body: '"Search sessions…"', module: { ...module, variants: [[current, module.patches[0]!]] }, supported: false, expected: ["Settings", "Search sessions…"] },
+			{ name: "earlier-without-footer", body: '"Search sessions…"', module: withOptionalFooter, supported: true, expected: ["设置", "搜索会话…"] },
+			{ name: "complete-new-footer", body: '"Search sessions…" + "Preview:" + "Close"', module: withOptionalFooter, supported: true, expected: ["设置", "搜索会话…预览：关闭"] },
+			{ name: "partial-new-footer", body: '"Search sessions…" + "Preview:"', module: withOptionalFooter, supported: false, expected: ["Settings", "Search sessions…Preview:"] },
 		];
 		try {
 			for (const candidate of cases) {
 				const original = source(candidate.body);
 				const result = translateMenuSource(original, candidate.module, {
 					Settings: "设置", "No matching settings": "没有匹配的设置", "Search sessions…": "搜索会话…",
+					"Preview:": "预览：", Close: "关闭",
 				});
 				strictEqual(result.supported, candidate.supported, candidate.name);
 				if (!candidate.supported) strictEqual(result.source, original, candidate.name);
@@ -124,6 +132,9 @@ describe("menu translation catalogue", () => {
 		strictEqual(current.some(module => module.root === "tui" && module.path.startsWith("src/overlays/")), false);
 		strictEqual(current.some(module => module.path === "src/slash-commands/seance.ts"), false);
 		strictEqual(new Set(current.map(module => `${module.root}:${module.path}`)).size, current.length);
+		const latest = getMenuModules("19.4.7");
+		strictEqual(latest.some(module => module.path === "src/session/scheduled-prompts.ts"), true);
+		strictEqual(current.some(module => module.path === "src/session/scheduled-prompts.ts"), false);
 	});
 
 	test("TSX translation preserves the host JSX pragma through Bun module loading", async () => {

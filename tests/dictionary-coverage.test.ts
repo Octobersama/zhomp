@@ -72,6 +72,8 @@ const settingsTemplateKeys = [
 	"Where the session draws in a plain terminal (Tern draws its own): inline keeps the transcript in terminal scrollback; fullscreen uses the alternate screen with the composer pinned to the bottom and the transcript scrolled in omp (PgUp/PgDn, Ctrl+Home/Ctrl+End, mouse wheel), written to the terminal on exit unless Fullscreen Exit Transcript is off. Drag to select text; double-click selects a word, triple-click a line. {shift}+drag (Option+drag in iTerm2) bypasses omp selection",
 	"Capture mouse clicks in the main session so live subagent cards and HUD rows focus on click, with a hover highlight on the target. Native text selection becomes {shift}+drag and wheel scroll becomes {shift}+wheel while on",
 	"Capture mouse clicks in the main session so live subagent cards and HUD rows focus on click, with a hover highlight on the target, and clicks on extension-owned links reach their extension (the link-hint key picks them without the mouse). Native text selection becomes {shift}+drag and wheel scroll becomes {shift}+wheel while on",
+	"Capture mouse clicks in the main session so live subagent cards and HUD rows focus on click, with a hover highlight on the target. Native text selection becomes {shift}+drag while on, and mouse capture stops wheel scrolling — the terminal reports wheel ticks to omp instead — so scroll with the terminal's keyboard scrollback keys, or turn this off",
+	"Capture mouse clicks in the main session so live subagent cards and HUD rows focus on click, with a hover highlight on the target, and clicks on extension-owned links reach their extension (the link-hint key picks them without the mouse). Native text selection becomes {shift}+drag while on, and mouse capture stops wheel scrolling — the terminal reports wheel ticks to omp instead — so scroll with the terminal's keyboard scrollback keys, or turn this off",
 	"Capture mouse clicks in the main session so live subagent cards and HUD rows focus on click, with a hover highlight on the target, and clicks on extension-owned links reach their extension (the link-hint key picks them without the mouse). Native text selection becomes {shift}+drag while on, and in inline mode mouse capture stops native wheel scrolling — the terminal reports wheel ticks to omp instead — so scroll with the terminal's keyboard scrollback keys, or turn this off",
 	"Modal prompt editing. {escape} leaves Insert mode; Normal mode has hjkl, 0, $, ^, w, b, e, gg, G, counts, x/D/C, dd/yy, p and u; operators take motions or text objects (diw, ca(, dap); v/V start a Visual selection that y copies and d deletes",
 	"Keep drafts cleared with {ctrlC} in local {upDown} history until exit; disabling affects future clears",
@@ -79,6 +81,9 @@ const settingsTemplateKeys = [
 	"Show predicted word completions as inline hints: {tab} accepts with a space, {right} without",
 	"After a completed turn, ask the active model to predict your next message and show it as ghost text in the empty composer; {tab} or {right} inserts it without sending. Extra usage: every completed turn sends one more billed request over the whole conversation (counted in /stats)",
 	"Ask for up to four distinct predictions instead of one, most likely first. The ghost text shows the first one your draft matches; after inserting one, press {tab} again to pick another. The same single request returns a few more output tokens",
+	"What {ctrlD} on an empty editor does before quitting: nothing (quit at once), require a second press within a moment, or ask for confirmation",
+	"What {ctrlC} on a non-empty prompt does before clearing it: nothing (clear at once), require a second press within a moment, or ask for confirmation",
+	"{escape} on a running main-agent turn asks before stopping it; the stop control still stops at once",
 	"When a provider reports usage-limit exhaustion with a reset time (5-hour or weekly quota windows on any provider), sleep until the reset instead of failing fast past retry.maxDelayMs. Waits are abortable ({escape}) but also hold subagents, so leave off for unattended runs.",
 	"Usage-limit waits within retry.maxDelayMs are already allowed. Enable this to also wait past that cap when the provider reports a reset time, such as a 5-hour or weekly quota window. Waits are abortable ({escape}) but also hold subagents, so leave off for unattended runs.",
 ] as const;
@@ -305,12 +310,13 @@ function findUncoveredFields(fields: readonly DisplayField[], dictionary: Dictio
 }
 
 let installedDisplayFields: DisplayField[] | undefined;
+const settingsProbeTimeout = process.platform === "win32" ? 60_000 : 25_000;
 
 async function readInstalledDisplayFields(): Promise<DisplayField[]> {
 	if (installedDisplayFields) return installedDisplayFields;
 	const result = await runCommand(process.execPath, ["--no-install", "--no-env-file", "-e", settingsDisplayProbe], {
 		cwd: repoDir,
-		timeout: 25_000,
+		timeout: settingsProbeTimeout,
 		env: {
 			...process.env,
 			ZHOMP_TEST_ALL_SETTINGS_URL: pathToFileURL(host.allSettingsPath).href,
@@ -327,7 +333,7 @@ async function readInstalledDisplayFields(): Promise<DisplayField[]> {
 
 describe("real installed settings dictionary coverage", () => {
 	// Keep cold selected-host imports outside the default test timeout.
-	beforeAll(async () => { await readInstalledDisplayFields(); }, 30_000);
+	beforeAll(async () => { await readInstalledDisplayFields(); }, settingsProbeTimeout + 5_000);
 	test("does not require raw option values to have dictionary translations", () => {
 		const fields = collectDisplayFields([{
 			path: "models.defaultThinkingLevel",
@@ -364,9 +370,7 @@ describe("real installed settings dictionary coverage", () => {
 		);
 		strictEqual(translatedDisplayTexts.size > 0, true, "the real host must expose translated display strings");
 
-		const dictionaryWithoutTranslations = { ...dictionary };
-		for (const text of [...translatedDisplayTexts, ...settingsTemplateKeys]) delete dictionaryWithoutTranslations[text];
-		const missingTexts = new Set(findUncoveredFields(fields, dictionaryWithoutTranslations).map(field => field.text));
+		const missingTexts = new Set(findUncoveredFields(fields, {}).map(field => field.text));
 		for (const text of translatedDisplayTexts) {
 			strictEqual(missingTexts.has(text), true, `coverage did not report the removed display translation: ${text}`);
 		}

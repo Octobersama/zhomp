@@ -1,5 +1,5 @@
 import { WELCOME_MENU_TEXT_KEYS } from "./menu-welcome";
-import type { MenuModule, MenuPatch } from "./menu-catalog";
+import { withMenuVariant, type MenuModule, type MenuPatch } from "./menu-catalog";
 
 const textKeys = new Set<string>();
 
@@ -349,11 +349,22 @@ const welcome: readonly MenuPatch[] = [
 
 export const CURRENT_DIALOG_MENU_MODULES: readonly MenuModule[] = [
 	module("ui/overlays/panels/ask-dialog.tsx", ask),
-	module("ui/styles/panels/ask-dialog.ts", askStyle),
-	module("ui/forms/html-form/html-form.tsx", form),
-	module("ui/forms/html-form/model.ts", formModel),
+	withMenuVariant(module("ui/styles/panels/ask-dialog.ts", askStyle), [], [
+		patch('model.expanded ? "collapse" : "expand"', `model.expanded ? ${text("collapse")} : ${text("expand")}`),
+	]),
+	withMenuVariant(module("ui/forms/html-form/html-form.tsx", form), ["label=\"Cancel\"","title=\"Cancel\"","title={enterSubmits ? `Submit  ${keyTitle(actionKeyId(\"tui.select.confirm\", \"enter\"))}` : \"Submit\"}"], [
+		patch("title={enterSubmits ? enterTitle(\"Submit\") : \"Submit\"}", "title={enterSubmits ? enterTitle(__zhompMenuText(\"Submit\")) : __zhompMenuText(\"Submit\")}"),
+	]),
+	withMenuVariant(module("ui/forms/html-form/model.ts", formModel), [], [
+		patch("export const CANCEL_ENTRY: HtmlFormAction = { id: \"cancel\", label: \"Cancel\" };", "export const CANCEL_ENTRY: HtmlFormAction = { id: \"cancel\", label: __zhompMenuText(\"Cancel\") };"),
+	]),
 	module("tools/html-form/data.ts", formData),
-	module("ui/styles/forms/html-form.ts", formStyle),
+	withMenuVariant(module("ui/styles/forms/html-form.ts", formStyle), ["action = `${enter} submit`","\"❯ Submit\"","\"  Submit\"","`${title(look)} hidden:`"], [
+		patch("model.pressed()?.label.toLowerCase() ?? \"submit\"", "model.pressed()?.label.toLowerCase() ?? __zhompMenuText(\"submit\")"),
+		patch("`${formatKeyHints([\"left\", \"right\"])} choose · ${press}`", "__zhompMenuText(\"{keys} choose · {action}\", { keys: formatKeyHints([\"left\", \"right\"]), action: press })"),
+		patch("entry?.label ?? \"Submit\"", "entry?.label ?? __zhompMenuText(\"Submit\")"),
+		patch("`${title} hidden:`", "`${title} ${__zhompMenuText(\"hidden:\")}`"),
+	]),
 	module("ui/overlays/panels/approval-dialog.tsx", approval),
 	module("ui/styles/panels/approval-dialog.ts", approvalStyle),
 	module("ui/overlays/pickers/hook-selector.tsx", hookSelector),
@@ -384,8 +395,10 @@ export const CURRENT_DIALOG_MENU_MODULES: readonly MenuModule[] = [
 		patch('`${theme.symbols.symbol("status.success")} Setup saved`', '`${theme.symbols.symbol("status.success")} ' + template("Setup saved") + '`'),
 		fixed("Handing off to the normal CLI…"),
 	]),
-	module("ui/styles/setup/splash.ts", [
+	withMenuVariant(module("ui/styles/setup/splash.ts", [
 		patch('`press ${formatKey("enter", { preset: theme.symbols.preset, platform: process.platform })} to skip`', text("press {enter} to skip", 'enter: formatKey("enter", { preset: theme.symbols.preset, platform: process.platform })')),
+	]), ["`press ${formatKey(\"enter\", { preset: theme.symbols.preset, platform: process.platform })} to skip`"], [
+		patch("enter === \"\" ? \"to skip\" : `press ${enter} to skip`", "enter === \"\" ? __zhompMenuText(\"to skip\") : __zhompMenuText(\"press {enter} to skip\", { enter })"),
 	]),
 	module("ui/welcome/welcome.tsx", welcome),
 	module("ui/welcome/tips.ts", [
@@ -404,6 +417,8 @@ export const CURRENT_DIALOG_MENU_MODULES: readonly MenuModule[] = [
 
 /** Keys used by the fixed source expressions above and the shipped welcome tips. */
 export const CURRENT_DIALOG_MENU_TEXT_KEYS: readonly string[] = [
+	"to skip",
+	"{keys} choose · {action}",
 	...textKeys,
 	...WELCOME_MENU_TEXT_KEYS,
 	"Agent overthinking? Say `chillax` — on models with per-message effort, thinking drops to the lowest level, even mid-turn — watch it glow as you type",

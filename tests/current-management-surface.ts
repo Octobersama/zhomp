@@ -262,7 +262,7 @@ export async function assertCurrentManagementSurface(
 	const advisorDoc = { advisors: [{ name: "DEFAULT-English-advisor", model: "provider/Model:high", instructions: "Shared instructions / user-authored text" }], instructions: "Shared instructions / user-authored global text", warnings: [] };
 	let advisorClosed = 0;
 	const advisor = fixture.render(() => AdvisorConfigOverlay({
-		deps: { getAvailableModels: () => [], mruOrder: [], defaultToolNames: new Set(["read", "grep", "glob"]), scopedModels: [], availableToolNames: ["read", "grep", "glob"], defaultModelLabel: "DEFAULT" },
+		deps: { getAvailableModels: () => [], resolveModel: () => undefined, mruOrder: [], defaultToolNames: new Set(["read", "grep", "glob"]), scopedModels: [], availableToolNames: ["read", "grep", "glob"], defaultModelLabel: "DEFAULT" },
 		scope: "project", doc: advisorDoc,
 		callbacks: { loadDoc: async () => advisorDoc, save: async () => { throw new Error("Fixture must not save advisor config"); }, close: () => { advisorClosed++; }, notify() {} },
 		now: () => now,
@@ -313,6 +313,67 @@ export async function assertCurrentManagementSurface(
 		assert.equal(processClosed, 1);
 	} finally { processes.dispose(); processModel.dispose(); }
 	families.push("process");
+
+	if (fixture.hasModule("src/session/scheduled-prompts.ts")) {
+		const commands = await fixture.loadModule("src/slash-commands/builtin-session.ts") as {
+			BUILTIN_SESSION_SLASH_COMMANDS: readonly {
+				name: string;
+				handleTui?(command: { args: string }, runtime: Record<string, unknown>): Promise<void>;
+			}[];
+		};
+		const secrets = commands.BUILTIN_SESSION_SLASH_COMMANDS.find(command => command.name === "secrets");
+		assert(secrets?.handleTui, "the real secrets command exposes its TUI handler");
+		const secretReports: { title: string; body(): unknown }[] = [];
+		const hiddenInputs: { title: string; options: { secret: boolean } }[] = [];
+		const confirmations: { title: string; message: string }[] = [];
+		const settings = await fixture.loadModule("src/config/settings.ts") as { Settings: { readonly instance: unknown } };
+		const runtime = {
+			draftDetached: true,
+			ctx: {
+				settings: settings.Settings.instance,
+				session: {
+					userSecretStore: Promise.resolve({
+						encrypted: false, listMeta: () => [{ id: "fixture-secret" }],
+						has: () => true, get: () => "fixture-old-value", set: forbidden, delete: forbidden,
+					}),
+					obfuscator: { getNamedSecrets: () => [] }, registerNamedSecret: forbidden,
+				},
+				showCommandReport(report: { title: string; body(): unknown }) { secretReports.push(report); },
+				async showHookInput(title: string, _placeholder: string | undefined, options: { secret: boolean }) {
+					hiddenInputs.push({ title, options });
+					return title === shown("Secret value") ? "fixture-hidden-value" : undefined;
+				},
+				async showHookConfirm(title: string, message: string) { confirmations.push({ title, message }); return false; },
+				showWarning: forbidden, invalidateSecretsAutocomplete: forbidden,
+			},
+		};
+		await secrets.handleTui({ args: "list" }, runtime);
+		assert.equal(secretReports[0]?.title, shown("Secrets"));
+		const secretReport = fixture.render(() => secretReports[0]!.body());
+		try {
+			contains(secretReport.text, shown("Saved secrets:"), "saved secret list heading");
+			contains(secretReport.text, "@s:fixture-secret", "canonical secret ID");
+			contains(secretReport.text, shown("Session-only secrets:"), "ephemeral secret list heading");
+		} finally { secretReport.dispose(); }
+		await secrets.handleTui({ args: "add" }, runtime);
+		await secrets.handleTui({ args: "add fixture-secret" }, runtime);
+		assert.deepEqual(hiddenInputs.map(input => input.title), [shown("Name for the secret"), shown("Secret value")]);
+		assert(hiddenInputs.every(input => input.options.secret === true), "both secret inputs retain hidden-entry semantics");
+		assert.equal(confirmations[0]?.title, shown("Overwrite secret?"));
+		assert.equal(confirmations[0]?.message, shown("Replace the saved value for @s:{id}?").replace("{id}", "fixture-secret"));
+		const schedule = await fixture.loadModule("src/session/scheduled-prompts.ts") as {
+			formatScheduledList(prompts: readonly unknown[], now: number): string;
+			formatScheduledConfirmation(prompt: unknown, now: number): string;
+		};
+		const scheduled = { id: 14, text: "Submit / user-authored scheduled prompt", dueAt: now + 60_000, createdAt: now };
+		const listing = schedule.formatScheduledList([scheduled], now);
+		contains(listing, "#14", "scheduled prompt canonical ID");
+		contains(listing, scheduled.text, "scheduled prompt user content");
+		contains(listing, shown("Cancel one with /schedule cancel <id>, or all with /schedule cancel all."), "scheduled prompt help");
+		assert.equal(schedule.formatScheduledList([], now), shown("No scheduled prompts. Schedule one with /schedule <2h30m|14:05|reset> <prompt>."));
+		contains(schedule.formatScheduledConfirmation(scheduled, now), "#14", "scheduled confirmation canonical ID");
+		families.push("secret-schedule-shells");
+	}
 
 	return [...families, ...await assertCurrentGitSurface(fixture, translated, dictionary)];
 }

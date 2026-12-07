@@ -76,17 +76,19 @@ describe("ModelHub translation fail-closed behavior", () => {
 	test("rejects drift in any current JSX module without a partial rewrite", () => {
 		if (!host.modelHubPath.endsWith(".tsx")) return;
 		const changes = [
-			['placeholder: "Search models…"', 'placeholder: "Search differently…"'],
-			['"  No recently used models yet"', '"  A different empty message"'],
-			['"+ New role…"', '"+ Create role…"'],
+			[['placeholder: "Search models…"', 'placeholder: "Search differently…"'], ['"Set icon"', '"Choose icon"']],
+			[['"  No recently used models yet"', '"  A different empty message"'], ['"letters, digits, - and _"', '"a changed naming rule"']],
+			[['"+ New role…"', '"+ Create role…"'], ['text: NAME_INPUT_HINT, style: "dim"', 'text: NAME_INPUT_HINT, style: "warning"']],
 		] as const;
 		for (const [index, { source, path }] of modelHubModules.entries()) {
-			const [before, after] = changes[index]!;
-			strictEqual(source.includes(before), true, path);
-			const changed = source.replace(before, after);
-			deepStrictEqual(translateModelHubSource(changed, dictionary), {
-				source: changed, translated: 0, supported: false,
-			}, path);
+			for (const [variant, [before, after]] of changes[index]!.entries()) {
+				if (variant === 0) strictEqual(source.includes(before), true, path);
+				else if (!source.includes(before)) continue;
+				const changed = source.replace(before, after);
+				deepStrictEqual(translateModelHubSource(changed, dictionary), {
+					source: changed, translated: 0, supported: false,
+				}, path);
+			}
 		}
 	});
 
