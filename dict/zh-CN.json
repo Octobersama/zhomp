@@ -5194,5 +5194,8 @@
 	"{count} scheduled · next {when}": "{count} 条已定时 · 下一条 {when}",
 	"No scheduled prompts. Schedule one with /schedule <2h30m|14:05|reset> <prompt>.": "没有定时提示词。使用 /schedule <2h30m|14:05|reset> <prompt> 添加。",
 	"Cancel one with /schedule cancel <id>, or all with /schedule cancel all.": "使用 /schedule cancel <id> 取消一条，或使用 /schedule cancel all 全部取消。",
-	"Scheduled prompt #{id} for {time} (in {duration}).": "提示词 #{id} 已定时至 {time}（{duration}后）。"
+	"Scheduled prompt #{id} for {time} (in {duration}).": "提示词 #{id} 已定时至 {time}（{duration}后）。",
+	"Continue Shortcuts": "继续快捷输入",
+	"Submitting exactly one of these resumes the agent without sending a message, interrupting a running turn; unselected ones are sent as normal messages": "提交内容恰好为其中一个已选项时，会在不发送消息的情况下继续代理，并中断正在运行的回合；未选中的项仍作为普通消息发送",
+	"Sent as a normal reply while a /guided-goal interview asks questions": "在 /guided-goal 访谈提问期间，作为普通回复发送"
 }

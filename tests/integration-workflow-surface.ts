@@ -10,6 +10,7 @@ interface HostPackage {
 	packageDir: string;
 	tuiDir: string;
 	version: string;
+	slashCommandsPath?: string;
 }
 
 interface LaunchConfig {
@@ -474,6 +475,22 @@ try {
 	strictEqual(genericSelectorMatches.length, 1, "HookSelector must have exactly one canonical catalog owner");
 	const genericSelectorModule = genericSelectorMatches[0];
 	if (!genericSelectorModule) throw new Error("Missing installed HookSelector catalog entry");
+	const installedExtension = await import(pathToFileURL(launch.extensionPath).href) as InstalledExtensionApi;
+	await installedExtension.preparePreloadDisplayTranslations(launch, configPath);
+	let seanceRemoved = false;
+	async function verifySeanceRemoval(): Promise<void> {
+		if (!launch.host.slashCommandsPath) throw new Error("Cannot verify missing seance source without the canonical command registry");
+		const registry = await import(pathToFileURL(launch.host.slashCommandsPath).href) as {
+			BUILTIN_SLASH_COMMAND_DEFS: readonly { name: string; aliases?: readonly string[] }[];
+		};
+		ok(Array.isArray(registry.BUILTIN_SLASH_COMMAND_DEFS), "the selected host must expose canonical command metadata");
+		strictEqual(
+			registry.BUILTIN_SLASH_COMMAND_DEFS.some(command => command.name === "seance" || command.aliases?.includes("seance")),
+			false,
+			"a host advertising seance must retain its workflow source",
+		);
+		seanceRemoved = true;
+	}
 
 	const supportedModules = new Set<string>();
 	const unsupportedModules: string[] = [];
@@ -487,7 +504,10 @@ try {
 	for (const module of [...WORKFLOW_MENU_MODULES, genericSelectorModule]) {
 		const sourcePath = moduleFile(launch.host, module);
 		if (!existsSync(sourcePath)) {
-			if (module.path === "src/slash-commands/seance.ts" && launch.host.version.startsWith("19.")) continue;
+			if (module.path === "src/slash-commands/seance.ts") {
+				await verifySeanceRemoval();
+				continue;
+			}
 			unsupportedModules.push(module.path);
 			continue;
 		}
@@ -567,8 +587,6 @@ try {
 	const oldHostFallback = launch.host.version === "18.3.2" && unsupportedModules.length > 0;
 	const genericDisplayAdapterActive = mode !== "ordinary" && supportedModules.has("src/overlays/hook-selector.ts");
 
-	const installedExtension = await import(pathToFileURL(launch.extensionPath).href) as InstalledExtensionApi;
-	await installedExtension.preparePreloadDisplayTranslations(launch, configPath);
 	const themePath = Bun.resolveSync("@oh-my-pi/pi-tui/theme/theme", launch.host.packageDir);
 	const theme = await import(pathToFileURL(themePath).href) as ThemeApi;
 	theme.initThemeSync("unicode");
@@ -634,7 +652,10 @@ try {
 		const timestamp = new Date().toISOString();
 		const seanceSource = join(launch.host.packageDir, "src", "slash-commands", "seance.ts");
 		async function probeSeance(Selector: HookSelectorConstructor) {
-			if (!existsSync(seanceSource)) return null;
+			if (!existsSync(seanceSource)) {
+				strictEqual(seanceRemoved, true, "missing seance must be absent from canonical names and aliases");
+				return { availability: "absent", canonicalRegistry: "no seance name or alias" };
+			}
 			const seancePath = realpathSync(seanceSource);
 			const seanceModule = await import(pathToFileURL(seancePath).href) as SeanceCommandApi;
 			if (typeof seanceModule.SEANCE_SLASH_COMMAND.handleTui !== "function") {
@@ -1017,6 +1038,7 @@ try {
 			mode,
 			hostVersion: launch.host.version,
 			hostSourcesSupported: [...supportedModules],
+			hostFeaturesAbsent: seanceRemoved ? ["seance"] : [],
 			genericDisplayAdapterActive,
 			consumerEvidence: {
 				seance,

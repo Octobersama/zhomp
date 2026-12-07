@@ -62,12 +62,37 @@ for (const module of catalogue.getMenuModules(launch.host.version)) {
 	}
 }
 deepStrictEqual(syntaxFailures, [], "Generated interface modules must compile before any host module is imported");
+const diagnosticMessages: string[] = [];
+const diagnostics = await import(pathToFileURL(join(installDir, "diagnostics.ts")).href) as {
+	setDiagnosticReporter(report: (message: string) => void): void;
+};
+diagnostics.setDiagnosticReporter(message => { diagnosticMessages.push(message); });
+process.env.OMP_ZH_ENABLED = "1";
+process.env.OMP_ZH_PROCESS_ID = String(process.pid);
+process.env.OMP_ZH_DICT = launch.dictPath;
+const extension = await import(pathToFileURL(launch.extensionPath).href) as {
+	preparePreloadDisplayTranslations(config: LaunchConfig, configPath: string): Promise<void>;
+};
+await extension.preparePreloadDisplayTranslations(launch, configPath);
+const seanceAbsent = absent.includes("agent:src/slash-commands/seance.ts");
+if (seanceAbsent) {
+	if (!launch.host.slashCommandsPath) throw new Error("Cannot verify missing seance source without the canonical command registry");
+	// Only metadata is read; no command handler is invoked.
+	const registry = await import(pathToFileURL(launch.host.slashCommandsPath).href) as {
+		BUILTIN_SLASH_COMMAND_DEFS: readonly { name: string; aliases?: readonly string[] }[];
+	};
+	strictEqual(Array.isArray(registry.BUILTIN_SLASH_COMMAND_DEFS), true, "the selected host must expose canonical command metadata");
+	strictEqual(
+		registry.BUILTIN_SLASH_COMMAND_DEFS.some(command => command.name === "seance" || command.aliases?.includes("seance")),
+		false,
+		"a host advertising seance must retain its workflow source",
+	);
+}
 if (process.env.MENU_CATALOG_REQUIRE_ALL === "1") {
 	// Current inventories contain only the selected UI generation; legacy optional files remain versioned.
 	const expectedAbsent: string[] = [];
-	if (Bun.semver.satisfies(launch.host.version, "<19.2.0")) {
-		expectedAbsent.push(launch.host.version.startsWith("19.") ? "agent:src/slash-commands/seance.ts" : "tui:src/native/ask-card.ts");
-	}
+	if (Bun.semver.satisfies(launch.host.version, "<19.0.0")) expectedAbsent.push("tui:src/native/ask-card.ts");
+	if (seanceAbsent) expectedAbsent.push("agent:src/slash-commands/seance.ts");
 	if (Bun.semver.satisfies(launch.host.version, "<19.1.0")) expectedAbsent.push("tui:src/tools/shell-steps.ts");
 	if (Bun.semver.satisfies(launch.host.version, ">=19.4.7")) expectedAbsent.push(
 		"agent:src/ui/overlays/pickers/queue-mode-selector.tsx",
@@ -81,18 +106,6 @@ if (process.env.MENU_CATALOG_REQUIRE_ALL === "1") {
 if (process.env.MENU_CATALOG_COMPILE_ONLY === "1") {
 	console.log(JSON.stringify({ component: "MenuCatalogue", hostVersion: launch.host.version, supported, unsupported, absent, compiled: supported.length }));
 } else {
-	process.env.OMP_ZH_ENABLED = "1";
-	process.env.OMP_ZH_PROCESS_ID = String(process.pid);
-	process.env.OMP_ZH_DICT = launch.dictPath;
-	const diagnosticMessages: string[] = [];
-	const diagnostics = await import(pathToFileURL(join(installDir, "diagnostics.ts")).href) as {
-		setDiagnosticReporter(report: (message: string) => void): void;
-	};
-	diagnostics.setDiagnosticReporter(message => { diagnosticMessages.push(message); });
-	const extension = await import(pathToFileURL(launch.extensionPath).href) as {
-		preparePreloadDisplayTranslations(config: LaunchConfig, configPath: string): Promise<void>;
-	};
-	await extension.preparePreloadDisplayTranslations(launch, configPath);
 	const loaded: string[] = [];
 	for (const path of paths) {
 		await import(pathToFileURL(path).href);
